@@ -1,0 +1,5 @@
+# Never commit health data. Backups exported from the app stay on your phone or computer.
+*.json
+!manifest.webmanifest
+*.csv
+.DS_Store
