@@ -466,3 +466,5 @@ main {
 .dev-history li b { font-weight: 600; color: var(--peach); white-space: nowrap; }
 .dev-history li b.failed { color: var(--red); }
 .dev-lines .fail { color: var(--red); }
+.checkoff.one { grid-template-columns: 1fr; }
+.checkoff.one .slot-box { min-height: 110px; }

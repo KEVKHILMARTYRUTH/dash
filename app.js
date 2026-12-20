@@ -489,6 +489,15 @@
   const dosesFor = (medId, day) => db.doses.filter(d => d.medId === medId && (!day || d.date === day));
   const createdDay = x => (x.created ? dayKey(new Date(x.created)) : "0000-00-00");
 
+  // What a dose is counted in, by the medication's form.
+  const FORMS = {
+    pill: ["PILL", "PILLS"], capsule: ["CAPSULE", "CAPSULES"], liquid: ["ML", "ML"],
+    ointment: ["APPLICATION", "APPLICATIONS"], injection: ["INJECTION", "INJECTIONS"],
+    inhaler: ["PUFF", "PUFFS"], patch: ["PATCH", "PATCHES"], drops: ["DROP", "DROPS"], other: ["DOSE", "DOSES"],
+  };
+  const formOf = m => (FORMS[m.form] ? m.form : "pill");
+  const unitWord = (m, n) => FORMS[formOf(m)][n === 1 ? 0 : 1];
+
   function pillsLeft(m) {
     const bought = m.refills.reduce((a, r) => a + r.qty, 0);
     const taken = dosesFor(m.id).reduce((a, d) => a + d.qty, 0);
@@ -533,11 +542,11 @@
     if (slotDone(slot, medDay)) {
       db.doses = db.doses.filter(d => !(d.date === medDay && d.slot === slot && ms.some(m => m.id === d.medId)));
       save();
-      toast(`${BOX_LABEL[slot]} PILLS UNMARKED`);
+      toast(`${BOX_LABEL[slot]} MEDS UNMARKED`);
       return;
     }
     const short = ms.filter(m => !slotDose(m, slot, medDay) && pillsLeft(m) < m.perDose);
-    if (short.length && !confirm(`Supply shows none left for ${short.map(m => m.name).join(", ")}. Mark ${BOX_LABEL[slot]} pills as taken anyway?`)) return;
+    if (short.length && !confirm(`Supply shows none left for ${short.map(m => m.name).join(", ")}. Mark ${BOX_LABEL[slot]} meds as taken anyway?`)) return;
     const at = medDay === dayKey() ? new Date().toISOString() : null;  // past days: no clock time
     ms.forEach(m => {
       if (slotDose(m, slot, medDay)) return;
@@ -546,7 +555,7 @@
       db.doses.push(d);
     });
     save();
-    toast(`${BOX_LABEL[slot]} PILLS TAKEN`);
+    toast(`${BOX_LABEL[slot]} MEDS TAKEN`);
   }
 
   function togglePeriodic(id) {
@@ -580,8 +589,9 @@
     save();
   });
 
+  // Only times of day that have at least one med get a check-off box.
   function boxSlots() {
-    return db.meds.some(m => m.freq === "daily") ? ["AM", "PM", "D"] : ["AM", "PM"];
+    return ["AM", "PM", "D"].filter(sl => medsFor(sl).length);
   }
 
   function renderMeds() {
@@ -593,20 +603,20 @@
     const slots = boxSlots();
     const box = $("#med-today");
     box.classList.toggle("three", slots.length === 3);
+    box.classList.toggle("one", slots.length === 1);
     if (!db.meds.length) {
-      box.innerHTML = '<span class="empty-row">NO MEDICATIONS YET. ADD THEM BELOW, THEN CHECK OFF AM AND PM HERE.</span>';
+      box.innerHTML = '<span class="empty-row">NO MEDICATIONS YET. ADD THEM BELOW, THEN CHECK THEM OFF HERE.</span>';
     } else {
       box.innerHTML = slots.map(slot => {
         const ms = medsFor(slot);
         const done = slotDone(slot, medDay);
         const missed = !done && ms.length && medDay < today && ms.some(m => medDay >= createdDay(m));
-        const pills = ms.reduce((a, m) => a + m.perDose, 0);
         const first = done && ms.map(m => slotDose(m, slot, medDay)).find(d => d.takenAt);
         const meta = !ms.length ? "NONE SCHEDULED"
           : done ? `TAKEN${first ? " " + fmtTime(first.takenAt) : ""}`
-          : missed ? "MISSED" : `${num(pills)} PILL${pills === 1 ? "" : "S"} · ${ms.length} MED${ms.length === 1 ? "" : "S"}`;
+          : missed ? "MISSED" : `${ms.length} MED${ms.length === 1 ? "" : "S"} TO TAKE`;
         return `<button class="slot-box ${done ? "done" : missed ? "missed" : ""}" data-slot-box="${slot}" ${ms.length ? "" : "disabled"}>
-          <span class="box">${done ? "✓" : ""}</span><span class="slot-name">${BOX_LABEL[slot]} PILLS</span><span class="slot-meta">${meta}</span></button>`;
+          <span class="box">${done ? "✓" : ""}</span><span class="slot-name">${BOX_LABEL[slot]} MEDS</span><span class="slot-meta">${meta}</span></button>`;
       }).join("");
     }
 
@@ -629,10 +639,10 @@
       const left = pillsLeft(m), ro = runOut(m), lp = lastPurchased(m);
       const cls = ro.days <= 7 ? "low" : ro.days <= 14 ? "soon" : "";
       return `<div class="med-card ${m.kind}">
-        <div class="head"><span class="name">${esc(m.name)}</span><span class="badge ${m.kind}">${m.kind === "rx" ? "RX" : "OTC"}</span></div>
-        <div class="row"><span>DOSAGE</span><b>${esc(m.dose || "--")} · ${num(m.perDose)} PILL${m.perDose === 1 ? "" : "S"}</b></div>
+        <div class="head"><span class="name">${esc(m.name)}</span><span class="badge ${m.kind}">${m.kind === "rx" ? "RX" : "OTC"} · ${FORMS[formOf(m)][1] === "ML" ? "LIQUID" : formOf(m).toUpperCase()}</span></div>
+        <div class="row"><span>DOSAGE</span><b>${esc(m.dose || "--")} · ${num(m.perDose)} ${unitWord(m, m.perDose)}</b></div>
         <div class="row"><span>HOW OFTEN</span><b>${FREQ[m.freq].label}</b></div>
-        <div class="row"><span>PILLS LEFT</span><b class="${cls}">${num(left)}${m.refillQty ? ` <small style="color:#8a7a6a">OF ${m.refillQty}</small>` : ""}</b></div>
+        <div class="row"><span>${unitWord(m, 2)} LEFT</span><b class="${cls}">${num(left)}${m.refillQty ? ` <small style="color:#8a7a6a">OF ${m.refillQty}</small>` : ""}</b></div>
         <div class="row"><span>RUNS OUT</span><b class="${cls}">~${fmtDay(ro.day)} (${ro.days}D)</b></div>
         <div class="row"><span>LAST PICKED UP</span><b>${lp ? fmtDay(lp) : "--"}</b></div>
         ${m.note ? `<div class="row"><span>${esc(m.note)}</span></div>` : ""}
@@ -643,7 +653,7 @@
     // status readout: AM and PM are always shown, taken or not
     $$("#slot-toggles input").forEach(c => (c.checked = statusSlotOn(c.value)));
     if (!db.meds.length) {
-      $("#s-meds").innerHTML = ["AM", "PM"].filter(statusSlotOn).map(sl => `<span class="slot-stat none">${sl}<small>–</small></span>`).join("") || '<span class="slot-stat none">--</span>';
+      $("#s-meds").innerHTML = '<span class="slot-stat none">--</span>';
       $("#s-meds-sub").textContent = "NO MEDICATIONS SET UP";
     } else {
       $("#s-meds").innerHTML = boxSlots().filter(sl => sl === "D" || statusSlotOn(sl)).map(sl => {
@@ -676,7 +686,7 @@
     if (item.refillQty) return item.refillQty;
     const ans = prompt(`How many ${what} come in a full refill of ${item.name}? (You can change this later in EDIT.)`, "");
     if (ans === null) return 0;
-    const q = Math.round(parseFloat(ans));
+    const q = parseFloat(ans);
     if (!(q > 0)) { toast("ENTER A NUMBER"); return 0; }
     item.refillQty = q;
     return q;
@@ -685,9 +695,9 @@
   // Refill: back to the full refill amount, picked up today.
   function refill(id) {
     const m = db.meds.find(x => x.id === id);
-    const full = askRefillQty(m, "pills");
+    const full = askRefillQty(m, unitWord(m, 2).toLowerCase());
     if (!full) return;
-    if (!confirm(`Refill ${m.name}: set pills on hand to ${full} and picked up today?`)) { save(); return; }
+    if (!confirm(`Refill ${m.name}: set ${unitWord(m, 2).toLowerCase()} on hand to ${full} and picked up today?`)) { save(); return; }
     m.refills.push({ id: uid(), date: dayKey(), qty: full - pillsLeft(m) });
     save();
     toast(`${m.name.toUpperCase()} REFILLED · ${full} ON HAND`);
@@ -707,6 +717,7 @@
       medForm.kind.value = m.kind;
       medForm.dose.value = m.dose || "";
       medForm.freq.value = m.freq;
+      medForm.form.value = formOf(m);
       medForm.perDose.value = m.perDose;
       medForm.onHand.value = num(pillsLeft(m));
       medForm.refillQty.value = m.refillQty || "";
@@ -715,8 +726,12 @@
     } else {
       medForm.purchased.value = dayKey();
     }
+    syncFormUnits();
     medForm.scrollIntoView({ behavior: "smooth", block: "start" });
   }
+  const syncFormUnits = () => $$(".u-per", medForm).forEach(e => (e.textContent = FORMS[medForm.form.value][1]));
+  medForm.form.addEventListener("change", syncFormUnits);
+
   function closeMedForm() {
     medForm.hidden = true;
     $("#btn-add-med").hidden = false;
@@ -732,8 +747,9 @@
       kind: f.get("kind") === "otc" ? "otc" : "rx",
       dose: f.get("dose").trim(),
       freq: FREQ[f.get("freq")] ? f.get("freq") : "am",
+      form: FORMS[f.get("form")] ? f.get("form") : "pill",
       perDose: parseFloat(f.get("perDose")) || 1,
-      refillQty: Math.round(parseFloat(f.get("refillQty"))) || 0,
+      refillQty: parseFloat(f.get("refillQty")) || 0,
       note: f.get("note").trim(),
     };
     const onHand = parseFloat(f.get("onHand")) || 0;
@@ -776,7 +792,7 @@
         const clean = migrateMed({
           id: String(r.id), name: r.name.slice(0, 60), kind: r.kind === "otc" ? "otc" : "rx",
           dose: String(r.dose || "").slice(0, 30), perDose: Number.isFinite(r.perDose) && r.perDose > 0 ? r.perDose : 1,
-          freq: r.freq, slots: r.slots,
+          freq: r.freq, slots: r.slots, form: FORMS[r.form] ? r.form : "pill",
           refillQty: Number.isFinite(r.refillQty) && r.refillQty > 0 ? r.refillQty : 0,
           startCount: r.startCount, purchased: typeof r.purchased === "string" ? r.purchased : "",
           note: String(r.note || "").slice(0, 120), created: r.created,
@@ -1074,7 +1090,7 @@
     medDay = dayKey();
     closeMedForm(); closeDevForm();
     render();
-    toast(activeProfile().name.toUpperCase(), true);
+
   }
   function addProfile() {
     const name = (prompt("Name for the new profile?", "") || "").trim().slice(0, 24);

@@ -164,13 +164,28 @@
                 <option value="monthly">MONTHLY</option>
               </select>
             </label>
-            <label>PILLS PER DOSE<input type="number" inputmode="decimal" name="perDose" min="0.25" max="20" step="0.25" value="1" required></label>
+            <label>FORM
+              <select name="form">
+                <option value="pill">PILL / TABLET</option>
+                <option value="capsule">CAPSULE</option>
+                <option value="liquid">LIQUID (ML)</option>
+                <option value="ointment">OINTMENT / CREAM</option>
+                <option value="injection">INJECTION / SYRINGE</option>
+                <option value="inhaler">INHALER</option>
+                <option value="patch">PATCH</option>
+                <option value="drops">DROPS</option>
+                <option value="other">OTHER</option>
+              </select>
+            </label>
           </div>
           <div class="grid2">
-            <label>PILLS ON HAND NOW<input type="number" inputmode="decimal" name="onHand" min="0" max="5000" step="0.25" required></label>
-            <label>REFILL AMOUNT<input type="number" inputmode="numeric" name="refillQty" min="1" max="5000" step="1" placeholder="e.g. 30"></label>
+            <label><span class="u-per">PILLS</span> PER DOSE<input type="number" inputmode="decimal" name="perDose" min="0.25" max="1000" step="0.25" value="1" required></label>
+            <label><span class="u-per">PILLS</span> ON HAND NOW<input type="number" inputmode="decimal" name="onHand" min="0" max="50000" step="0.25" required></label>
           </div>
-          <label>LAST PICKED UP<input type="date" name="purchased"></label>
+          <div class="grid2">
+            <label>REFILL AMOUNT<input type="number" inputmode="decimal" name="refillQty" min="0.25" max="50000" step="0.25" placeholder="e.g. 30"></label>
+            <label>LAST PICKED UP<input type="date" name="purchased"></label>
+          </div>
           <label>NOTE<input type="text" name="note" maxlength="120" placeholder="optional (pharmacy, Rx #, with food...)"></label>
           <button class="pill c-amber wide" type="submit">SAVE</button>
           <button class="pill c-tan wide" type="button" id="med-cancel">CANCEL</button>
@@ -231,7 +246,7 @@
             <label><input type="checkbox" value="AM"><span>AM</span></label>
             <label><input type="checkbox" value="PM"><span>PM</span></label>
           </div>
-          <p class="info small">Only the ones turned on show on Status. Someone who only takes morning pills can show just AM.</p>
+          <p class="info small">Only the ones turned on show on Status. Someone who only takes morning meds can show just AM.</p>
         </div>
         <h3 class="list-title">PROFILE</h3>
         <div class="stack">
