@@ -42,7 +42,8 @@
       <button class="nav c-blue" data-view="weight" data-mod="weight"><span>WEIGHT</span><small>03</small></button>
       <button class="nav c-amber" data-view="meds" data-mod="meds"><span>MEDS</span><small>04</small></button>
       <button class="nav c-green" data-view="devices" data-mod="devices"><span>DEVICES</span><small>05</small></button>
-      <button class="nav c-peach" data-view="data"><span>DATA</span><small>06</small></button>
+      <button class="nav c-red" data-view="gym" data-mod="gym"><span>EXERCISE</span><small>06</small></button>
+      <button class="nav c-peach" data-view="data"><span>DATA</span><small>07</small></button>
       <div class="side-fill c-tan"></div>
     </nav>
 
@@ -70,6 +71,10 @@
         <div class="readout dev-readout" data-mod="devices">
           <div class="label c-green">DEVICES</div>
           <div id="s-dev" class="dev-lines"></div>
+        </div>
+        <div class="readout gym-readout" data-mod="gym">
+          <div class="label c-red">EXERCISE</div>
+          <div class="gym-line"><span id="s-gym">--</span><span class="sub" id="s-gym-sub"></span></div>
         </div>
         <p class="info small" id="s-none" hidden>ALL TRACKERS ARE OFF FOR THIS PROFILE. TURN THEM ON IN DATA.</p>
         <div class="avg-row">
@@ -234,6 +239,65 @@
         </form>
       </section>
 
+      <!-- EXERCISE -->
+      <section id="view-gym" class="view">
+        <h2 class="section-title">EXERCISE</h2>
+        <div class="day-nav">
+          <button class="round" id="gym-prev" aria-label="Previous day">◀</button>
+          <span id="gym-day-label">TODAY</span>
+          <button class="round" id="gym-next" aria-label="Next day">▶</button>
+        </div>
+        <div class="gym-went">
+          <button class="slot-box" data-went="1"><span class="box"></span><span class="slot-name">WENT TO THE GYM</span></button>
+          <button class="slot-box" data-went="0"><span class="box"></span><span class="slot-name">DIDN'T GO</span></button>
+        </div>
+        <div class="gym-types">
+          <button data-gtype="cardio">CARDIO</button><button data-gtype="strength">STRENGTH</button>
+        </div>
+        <ul class="gym-today" id="gym-today"></ul>
+
+        <form id="ex-form" class="entry gym-form">
+          <h3 class="list-title red">ADD AN EXERCISE</h3>
+          <div class="grid2">
+            <label>TYPE
+              <select name="type"><option value="cardio">CARDIO</option><option value="strength">STRENGTH</option></select>
+            </label>
+            <label>EXERCISE<select name="name" id="ex-name"></select></label>
+          </div>
+          <label id="ex-other" hidden>EXERCISE NAME<input type="text" name="other" maxlength="40" placeholder="e.g. Cable crossover"></label>
+          <div class="grid2">
+            <label>MINUTES<input type="number" inputmode="decimal" name="minutes" min="0" max="600" step="1" placeholder="opt"></label>
+            <label class="ex-cardio">DISTANCE (<span class="dist-unit">MI</span>)<input type="number" inputmode="decimal" name="distance" min="0" max="200" step="0.01" placeholder="opt"></label>
+            <label class="ex-strength">SETS<input type="number" inputmode="numeric" name="sets" min="0" max="50" step="1" placeholder="opt"></label>
+          </div>
+          <div class="grid2 ex-cardio">
+            <label>CALORIES<input type="number" inputmode="numeric" name="calories" min="0" max="5000" step="1" placeholder="opt"></label>
+            <label>AVG HEART RATE<input type="number" inputmode="numeric" name="hr" min="30" max="230" step="1" placeholder="opt"></label>
+          </div>
+          <div class="grid2 ex-cardio">
+            <label>SPEED / LEVEL<input type="text" name="level" maxlength="20" placeholder="opt, e.g. 3.5 mph"></label>
+            <label>INCLINE<input type="text" name="incline" maxlength="20" placeholder="opt, e.g. 8%"></label>
+          </div>
+          <div class="grid2 ex-strength">
+            <label>REPS (PER SET)<input type="number" inputmode="numeric" name="reps" min="0" max="500" step="1" placeholder="opt"></label>
+            <label>WEIGHT (<span class="unit-label">LB</span>)<input type="number" inputmode="decimal" name="weight" min="0" max="2000" step="0.5" placeholder="opt"></label>
+          </div>
+          <label>NOTE<input type="text" name="note" maxlength="120" placeholder="optional"></label>
+          <button class="pill c-red wide" type="submit">ADD EXERCISE</button>
+        </form>
+
+        <h3 class="list-title red">TRENDS</h3>
+        <div class="gym-stats" id="gym-stats"></div>
+        <div class="chart-head"><span>GYM DAYS PER WEEK</span></div>
+        <div class="chart" id="gym-days-chart"></div>
+        <div class="chart-head"><span>MINUTES PER WEEK</span><span class="legend"><i class="lg-c"></i>CARDIO <i class="lg-s"></i>STRENGTH</span></div>
+        <div class="chart" id="gym-min-chart"></div>
+        <div class="chart-head"><span>PROGRESS</span><select id="gym-prog-ex" class="mini-select"></select></div>
+        <div class="chart" id="gym-prog-chart"></div>
+        <h3 class="list-title red">LOG</h3>
+        <ul class="log gym-log" id="gym-log"></ul>
+      </section>
+
       <!-- DATA -->
       <section id="view-data" class="view">
         <h2 class="section-title">DATA BANKS</h2>
@@ -253,6 +317,7 @@
           <label><input type="checkbox" value="weight"><span>WEIGHT</span></label>
           <label><input type="checkbox" value="meds"><span>MEDICATIONS</span></label>
           <label><input type="checkbox" value="devices"><span>DEVICES</span></label>
+          <label><input type="checkbox" value="gym"><span>EXERCISE</span></label>
         </div>
         <p class="info small">Turning one off hides it; its data is kept and comes back if you turn it on again.</p>
         <div data-mod="meds">

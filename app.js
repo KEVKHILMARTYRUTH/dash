@@ -6,21 +6,21 @@
   const PROFILES_KEY = "healthlog.profiles";
   const dataKey = id => (id === "main" ? "healthlog.v1" : "healthlog.v1." + id);
   const exportKey = id => (id === "main" ? "healthlog.lastExport" : "healthlog.lastExport." + id);
-  const MODULES = ["bp", "weight", "meds", "devices"];
+  const MODULES = ["bp", "weight", "meds", "devices", "gym"];
   const KG_PER_LB = 0.45359237;
 
   // ---------- storage ----------
   const blank = () => ({
     version: 2,
-    settings: { unit: "lb", modules: { bp: true, weight: true, meds: true, devices: true } },
-    bp: [], weight: [], meds: [], doses: [], devices: [],
+    settings: { unit: "lb", modules: { bp: true, weight: true, meds: true, devices: true, gym: true } },
+    bp: [], weight: [], meds: [], doses: [], devices: [], gym: [], workouts: [],
   });
 
   function normalize(d) {
     const b = blank();
     d.settings = Object.assign({}, b.settings, d.settings);
     d.settings.modules = Object.assign({}, b.settings.modules, d.settings.modules);
-    for (const k of ["bp", "weight", "meds", "doses", "devices"]) if (!Array.isArray(d[k])) d[k] = [];
+    for (const k of ["bp", "weight", "meds", "doses", "devices", "gym", "workouts"]) if (!Array.isArray(d[k])) d[k] = [];
     return d;
   }
 
@@ -113,7 +113,7 @@
   }
 
   // ---------- navigation ----------
-  const VIEW_MOD = { bp: "bp", weight: "weight", meds: "meds", devices: "devices" };
+  const VIEW_MOD = { bp: "bp", weight: "weight", meds: "meds", devices: "devices", gym: "gym" };
   const profMods = id => (id === profiles.active ? db.settings.modules : load(id).settings.modules);
   // ---------- fit text to the screen (no sideways scrolling) ----------
   function fitText() {
@@ -150,6 +150,7 @@
     closeMedForm(); closeDevForm();
     queueFit();
     if (view === "meds") { medDay = dayKey(); renderMeds(); }
+    if (view === "gym") { gymDay = dayKey(); closeExForm(); renderGym(); }
     if (view === "bp" || view === "weight") {
       $$(`#view-${view} input[name=at]`).forEach(i => (i.value = localInputValue()));
     }
@@ -294,7 +295,7 @@
     }
 
     // backup reminder
-    const total = bp.length + wt.length + db.meds.length + db.devices.length;
+    const total = bp.length + wt.length + db.meds.length + db.devices.length + db.gym.length + db.workouts.length;
     const lastExp = localStorage.getItem(exportKey(profiles.active));
     const alertEl = $("#s-backup");
     if (total === 0) {
@@ -341,11 +342,12 @@
     // data summary
     $("#d-summary").innerHTML =
       `PROFILE: ${esc(activeProfile().name.toUpperCase())}<br>` +
-      `${bp.length} PRESSURE READINGS · ${wt.length} WEIGHT READINGS · ${db.meds.length} MEDICATIONS · ${db.devices.length} DEVICES<br>` +
+      `${bp.length} PRESSURE READINGS · ${wt.length} WEIGHT READINGS · ${db.meds.length} MEDICATIONS · ${db.devices.length} DEVICES · ${db.workouts.length} EXERCISES<br>` +
       `<span style="color:#8a7a6a">LAST BACKUP: ${lastExp ? fmtWhen(lastExp) : "NEVER"}</span>`;
 
     renderMeds();
     renderDevices();
+    renderGym();
     renderProfiles();
     applyModules();
   }
@@ -429,6 +431,8 @@
       rows.push(["device-started", u.start, "", "", "", "", "", dv.name]);
       if (u.failedAt) rows.push(["device-failed", u.failedAt, "", "", "", "", "", `${dv.name} (lost ${fmtD1(useSummary(dv, u).lost)} days)`]);
     }));
+    db.gym.forEach(g => rows.push([g.went ? "gym-went" : "gym-skipped", g.date, "", "", "", "", "", (g.types || []).join(" + ")]));
+    db.workouts.forEach(w => rows.push(["exercise", w.date, "", "", "", "", "", `${w.type}: ${w.name} · ${exMetrics(w)}${w.note ? " · " + w.note : ""}`]));
     rows.sort((a, b) => (a[1] < b[1] ? -1 : 1));
     const csv = rows.map(r => r.map(c => /[",\n]/.test(String(c)) ? `"${String(c).replace(/"/g, '""')}"` : c).join(",")).join("\n");
     deliverFile(`health-${fileTag()}-${today()}.csv`, csv, "text/csv");
@@ -442,8 +446,8 @@
 
   // Merge one profile's backup into the loaded profile (db). Returns how many items were new.
   function mergeProfileData(data) {
-    const wasEmpty = !db.bp.length && !db.weight.length && !db.meds.length && !db.devices.length;
-    let added = mergeMeds(data);
+    const wasEmpty = !db.bp.length && !db.weight.length && !db.meds.length && !db.devices.length && !db.gym.length && !db.workouts.length;
+    let added = mergeMeds(data) + mergeGym(data);
     for (const kind of ["bp", "weight"]) {
       const ids = new Set(db[kind].map(r => r.id));
       const sigs = new Set(db[kind].map(r => kind === "bp" ? `${r.at}|${r.sys}|${r.dia}` : `${r.at}|${r.kg.toFixed(3)}`));
@@ -1304,6 +1308,265 @@
     toast("DEVICE DELETED");
   });
 
+  // ---------- exercise ----------
+  const EXERCISES = {
+    cardio: ["Treadmill run", "Treadmill walk", "Incline walk", "Elliptical", "Stationary bike", "Spin class", "Rowing machine",
+      "Stair climber", "Outdoor run", "Outdoor walk", "Outdoor bike", "Swimming", "Jump rope", "HIIT class"],
+    strength: ["Bench press", "Incline bench press", "Dumbbell press", "Chest fly", "Push-ups", "Squat", "Leg press", "Lunges",
+      "Deadlift", "Romanian deadlift", "Hip thrust", "Leg curl", "Leg extension", "Calf raise", "Lat pulldown", "Pull-ups",
+      "Seated row", "Bent-over row", "Shoulder press", "Lateral raise", "Shrugs", "Bicep curl", "Hammer curl",
+      "Tricep pushdown", "Skull crushers", "Dips", "Plank", "Crunches", "Ab machine", "Cable crunch"],
+  };
+  const OTHER = "__other";
+  let gymDay = dayKey();
+  const distUnit = () => (unit() === "kg" ? "KM" : "MI");
+  const KM_PER_MI = 1.609344;
+  const toDist = km => (unit() === "kg" ? km : km / KM_PER_MI);
+  const fromDist = v => (unit() === "kg" ? v : v * KM_PER_MI);
+  const gymRec = day => db.gym.find(g => g.date === day);
+  const workoutsOn = day => db.workouts.filter(w => w.date === day);
+  function ensureGymDay(day) {
+    let g = gymRec(day);
+    if (!g) { g = { id: uid(), date: day, went: true, types: [] }; db.gym.push(g); db.gym.sort((a, b) => (a.date < b.date ? -1 : 1)); }
+    return g;
+  }
+  function exMetrics(w) {
+    const p = [];
+    if (w.minutes) p.push(`${num(w.minutes)} MIN`);
+    if (w.type === "cardio") {
+      if (w.distKm) p.push(`${toDist(w.distKm).toFixed(2)} ${distUnit()}`);
+      if (w.level) p.push(`SPEED/LEVEL ${w.level}`);
+      if (w.incline) p.push(`INCLINE ${w.incline}`);
+      if (w.calories) p.push(`${w.calories} CAL`);
+      if (w.hr) p.push(`♥${w.hr}`);
+    } else {
+      if (w.sets || w.reps) p.push(`${w.sets || "?"} × ${w.reps || "?"}`);
+      if (w.kg) p.push(`@ ${num(Math.round(toUnit(w.kg) * 10) / 10)} ${unit().toUpperCase()}`);
+    }
+    return p.join(" · ") || "--";
+  }
+  const exRow = (w, del) => `<li><div><div class="ex-name"><span class="tag ${w.type}">${w.type === "cardio" ? "CARDIO" : "STRENGTH"}</span>${esc(w.name)}</div>
+      <div class="ex-meta">${exMetrics(w)}${w.note ? " · " + esc(w.note) : ""}</div></div>
+      ${del ? `<button class="del" data-kind="workouts" data-id="${w.id}" aria-label="Delete">✕</button>` : ""}</li>`;
+
+  // Monday-start weeks
+  const weekStart = day => { const d = keyToDate(day); return addDays(day, -((d.getDay() + 6) % 7)); };
+  function gymWeeks(n) {
+    const out = [], ws = weekStart(dayKey());
+    for (let i = n - 1; i >= 0; i--) {
+      const s = addDays(ws, -7 * i), e = addDays(s, 7);
+      const days = db.gym.filter(g => g.went && g.date >= s && g.date < e).length;
+      const ws_ = db.workouts.filter(w => w.date >= s && w.date < e);
+      const c = ws_.filter(w => w.type === "cardio").reduce((a, w) => a + (w.minutes || 0), 0);
+      const st = ws_.filter(w => w.type === "strength").reduce((a, w) => a + (w.minutes || 0), 0);
+      out.push({ start: s, days, cardio: c, strength: st });
+    }
+    return out;
+  }
+  function gymStreak() {
+    // weeks in a row (ending this week, or last week if none yet this week) with at least one gym day
+    const w = gymWeeks(104).reverse();
+    let i = w[0].days ? 0 : 1, n = 0;
+    while (i < w.length && w[i].days) { n++; i++; }
+    return n;
+  }
+  function gymSummaryHtml() {
+    const t = gymRec(dayKey()), wk = gymWeeks(1)[0];
+    const today = t ? (t.went ? '<span class="ok">TODAY ✓</span>' : '<span class="bad">TODAY ✗</span>') : "TODAY –";
+    return `${today} · ${wk.days} THIS WEEK`;
+  }
+
+  function barChart(el, bars, colors, labels) {
+    const W = 320, H = 130, L = 24, R = 4, T = 8, B = 18;
+    const max = Math.max(1, ...bars.map(b => b.reduce((a, v) => a + v, 0)));
+    const bw = (W - L - R) / bars.length;
+    let s = `<svg viewBox="0 0 ${W} ${H}" role="img">`;
+    [0, 0.5, 1].forEach(f => {
+      const y = T + (H - T - B) * (1 - f), v = Math.round(max * f);
+      s += `<line x1="${L}" x2="${W - R}" y1="${y}" y2="${y}" stroke="#222"/><text x="${L - 3}" y="${y + 3}" fill="#8a7a6a" font-size="9" text-anchor="end">${v}</text>`;
+    });
+    bars.forEach((b, i) => {
+      let y = H - B;
+      b.forEach((v, k) => {
+        const h = (H - T - B) * v / max;
+        if (h > 0) s += `<rect x="${(L + i * bw + 2).toFixed(1)}" y="${(y - h).toFixed(1)}" width="${(bw - 4).toFixed(1)}" height="${h.toFixed(1)}" fill="${colors[k]}" rx="2"/>`;
+        y -= h;
+      });
+    });
+    [0, Math.floor(bars.length / 2), bars.length - 1].forEach(i =>
+      s += `<text x="${(L + i * bw + bw / 2).toFixed(1)}" y="${H - 5}" fill="#8a7a6a" font-size="9" text-anchor="middle">${labels[i]}</text>`);
+    el.innerHTML = s + "</svg>";
+  }
+
+  const exForm = $("#ex-form");
+  function fillExNames() {
+    const type = exForm.type.value, cur = exForm.name.value;
+    const used = [...new Set(db.workouts.filter(w => w.type === type).map(w => w.name))].filter(n => !EXERCISES[type].includes(n));
+    exForm.name.innerHTML = [...used.sort(), ...EXERCISES[type]].map(n => `<option>${esc(n)}</option>`).join("") + `<option value="${OTHER}">OTHER…</option>`;
+    if ([...exForm.name.options].some(o => o.value === cur)) exForm.name.value = cur;
+    syncExForm();
+  }
+  function syncExForm() {
+    const c = exForm.type.value === "cardio";
+    $$(".ex-cardio", exForm).forEach(e => (e.hidden = !c));
+    $$(".ex-strength", exForm).forEach(e => (e.hidden = c));
+    $("#ex-other").hidden = exForm.name.value !== OTHER;
+    $$(".dist-unit").forEach(e => (e.textContent = distUnit()));
+  }
+  function closeExForm() { exForm.reset(); fillExNames(); }
+  exForm.type.addEventListener("change", fillExNames);
+  exForm.name.addEventListener("change", syncExForm);
+  exForm.addEventListener("submit", e => {
+    e.preventDefault();
+    const f = new FormData(exForm), type = f.get("type") === "strength" ? "strength" : "cardio";
+    let name = f.get("name") === OTHER ? f.get("other").trim() : f.get("name");
+    if (!name) { toast("ENTER THE EXERCISE NAME"); return; }
+    const n = k => { const v = parseFloat(f.get(k)); return Number.isFinite(v) && v > 0 ? v : 0; };
+    const w = { id: uid(), date: gymDay, type, name: name.slice(0, 40), created: new Date().toISOString() };
+    if (n("minutes")) w.minutes = n("minutes");
+    if (type === "cardio") {
+      if (n("distance")) w.distKm = fromDist(n("distance"));
+      if (n("calories")) w.calories = Math.round(n("calories"));
+      if (n("hr")) w.hr = Math.round(n("hr"));
+      if (f.get("level").trim()) w.level = f.get("level").trim().slice(0, 20);
+      if (f.get("incline").trim()) w.incline = f.get("incline").trim().slice(0, 20);
+    } else {
+      if (n("sets")) w.sets = Math.round(n("sets"));
+      if (n("reps")) w.reps = Math.round(n("reps"));
+      if (n("weight")) w.kg = fromUnit(n("weight"));
+    }
+    if (f.get("note").trim()) w.note = f.get("note").trim().slice(0, 120);
+    db.workouts.push(w);
+    const g = ensureGymDay(gymDay);
+    g.went = true;
+    if (!g.types.includes(type)) g.types.push(type);
+    // keep the type and exercise picked, clear the numbers for the next set
+    const keepType = exForm.type.value, keepName = exForm.name.value;
+    exForm.reset(); exForm.type.value = keepType; fillExNames(); exForm.name.value = keepName; syncExForm();
+    save();
+    toast(`${name.toUpperCase()} ADDED`);
+  });
+
+  $("#gym-prev").addEventListener("click", () => { gymDay = addDays(gymDay, -1); renderGym(); });
+  $("#gym-next").addEventListener("click", () => { if (gymDay < dayKey()) { gymDay = addDays(gymDay, 1); renderGym(); } });
+  $("#view-gym").addEventListener("click", e => {
+    const t = e.target.closest("button");
+    if (!t) return;
+    if (t.dataset.went !== undefined) {
+      const want = t.dataset.went === "1", g = gymRec(gymDay);
+      if (g && g.went === want) {
+        // tapping the chosen one again clears the day (only if nothing is logged)
+        if (want && workoutsOn(gymDay).length) { toast("DELETE THE EXERCISES FIRST"); return; }
+        db.gym = db.gym.filter(x => x !== g);
+      } else {
+        if (!want && workoutsOn(gymDay).length && !confirm("Mark this day as didn't go? The exercises logged for it stay in the log.")) return;
+        const r = ensureGymDay(gymDay); r.went = want;
+      }
+      save();
+    } else if (t.dataset.gtype) {
+      const g = ensureGymDay(gymDay), ty = t.dataset.gtype;
+      g.went = true;
+      g.types = g.types.includes(ty) ? g.types.filter(x => x !== ty) : [...g.types, ty];
+      save();
+    }
+  });
+  $("#gym-prog-ex").addEventListener("change", () => renderGym());
+
+  function renderGym() {
+    const today = dayKey();
+    $("#gym-day-label").textContent = gymDay === today ? "TODAY · " + fmtDay(gymDay) : fmtDay(gymDay);
+    $("#gym-next").disabled = gymDay >= today;
+    const g = gymRec(gymDay);
+    $$("[data-went]").forEach(b => {
+      const on = g && g.went === (b.dataset.went === "1");
+      b.classList.toggle("done", !!on && b.dataset.went === "1");
+      b.classList.toggle("skip", !!on && b.dataset.went === "0");
+      $(".box", b).textContent = on ? (b.dataset.went === "1" ? "✓" : "✕") : "";
+    });
+    const types = g && g.went ? new Set([...(g.types || []), ...workoutsOn(gymDay).map(w => w.type)]) : new Set();
+    $(".gym-types").hidden = !!g && !g.went;
+    $$("[data-gtype]").forEach(b => b.classList.toggle("on", types.has(b.dataset.gtype)));
+    $("#gym-today").innerHTML = workoutsOn(gymDay).map(w => exRow(w, true)).join("") ||
+      `<li><span class="ex-meta">${g && !g.went ? "RECORDED AS A DAY OFF." : "NO EXERCISES LOGGED FOR THIS DAY."}</span></li>`;
+    if (!exForm.name.options.length) fillExNames();
+    $$(".dist-unit").forEach(e => (e.textContent = distUnit()));
+
+    // trends
+    const wk = gymWeeks(12), went = db.gym.filter(x => x.went);
+    const last30 = went.filter(x => x.date > addDays(today, -30)).length;
+    const avg = wk.reduce((a, w) => a + w.days, 0) / wk.length;
+    const thisW = wk[wk.length - 1];
+    $("#gym-stats").innerHTML = [
+      [thisW.days, "GYM DAYS THIS WEEK"], [last30, "LAST 30 DAYS"],
+      [avg.toFixed(1), "AVG DAYS / WEEK (12 WK)"], [gymStreak(), "WEEKS IN A ROW"],
+      [num(thisW.cardio), "CARDIO MIN THIS WEEK"], [num(thisW.strength), "STRENGTH MIN THIS WEEK"],
+    ].map(([v, k]) => `<div><b>${v}</b><span>${k}</span></div>`).join("");
+    const lbl = wk.map(w => keyToDate(w.start).toLocaleDateString(undefined, { month: "short", day: "numeric" }).toUpperCase());
+    barChart($("#gym-days-chart"), wk.map(w => [w.days]), ["#cc4444"], lbl);
+    barChart($("#gym-min-chart"), wk.map(w => [w.cardio, w.strength]), ["#ff9900", "#9999ff"], lbl);
+
+    // progress for one exercise
+    const sel = $("#gym-prog-ex"), names = [...new Set(db.workouts.map(w => w.name))].sort();
+    const cur = sel.value;
+    sel.innerHTML = names.map(n => `<option>${esc(n)}</option>`).join("") || "<option value=''>NO EXERCISES YET</option>";
+    if (names.includes(cur)) sel.value = cur;
+    const pick = sel.value, ws = db.workouts.filter(w => w.name === pick);
+    if (!ws.length) lineChart($("#gym-prog-chart"), [{ points: [], color: "#ff9900" }]);
+    else {
+      const byDay = {};
+      ws.forEach(w => (byDay[w.date] = byDay[w.date] || []).push(w));
+      const days = Object.keys(byDay).sort(), t = d => +keyToDate(d);
+      if (ws[0].type === "strength" && ws.some(w => w.kg)) {
+        lineChart($("#gym-prog-chart"), [{ points: days.filter(d => byDay[d].some(w => w.kg)).map(d => ({ t: t(d), v: toUnit(Math.max(...byDay[d].map(w => w.kg || 0))) })), color: "#9999ff" }], [], 1);
+        $("#gym-prog-chart").insertAdjacentHTML("beforeend", `<p class="info small">HEAVIEST WEIGHT EACH DAY (${unit().toUpperCase()})</p>`);
+      } else if (ws.some(w => w.distKm)) {
+        lineChart($("#gym-prog-chart"), [{ points: days.filter(d => byDay[d].some(w => w.distKm)).map(d => ({ t: t(d), v: toDist(byDay[d].reduce((a, w) => a + (w.distKm || 0), 0)) })), color: "#ff9900" }], [], 2);
+        $("#gym-prog-chart").insertAdjacentHTML("beforeend", `<p class="info small">DISTANCE EACH DAY (${distUnit()})</p>`);
+      } else {
+        lineChart($("#gym-prog-chart"), [{ points: days.map(d => ({ t: t(d), v: byDay[d].reduce((a, w) => a + (w.minutes || 0), 0) })), color: "#ff9900" }]);
+        $("#gym-prog-chart").insertAdjacentHTML("beforeend", '<p class="info small">MINUTES EACH DAY</p>');
+      }
+    }
+
+    // log: newest day first
+    const allDays = [...new Set([...db.gym.map(x => x.date), ...db.workouts.map(w => w.date)])].sort().reverse();
+    $("#gym-log").innerHTML = allDays.slice(0, 60).map(d => {
+      const r = gymRec(d), ex = workoutsOn(d), mins = ex.reduce((a, w) => a + (w.minutes || 0), 0);
+      const tys = [...new Set([...((r && r.types) || []), ...ex.map(w => w.type)])].map(x => x.toUpperCase()).join(" + ");
+      const st = r && !r.went ? '<b class="skip">DIDN\'T GO</b>' : '<b class="went">WENT</b>';
+      return `<li class="day"><div class="dhead"><b>${fmtDay(d)}</b><span>${st}${tys ? " · " + tys : ""}${mins ? ` · ${num(mins)} MIN` : ""}</span></div>
+        <ul class="log">${ex.map(w => exRow(w, false)).join("")}</ul></li>`;
+    }).join("") || '<li><span class="when">NO ENTRIES</span></li>';
+
+    // status
+    const t = gymRec(today);
+    $("#s-gym").innerHTML = t ? (t.went ? '<span class="ok">TODAY ✓</span>' : '<span class="bad">TODAY ✗</span>') : "TODAY –";
+    $("#s-gym-sub").textContent = `${thisW.days} GYM DAY${thisW.days === 1 ? "" : "S"} THIS WEEK · ${num(thisW.cardio + thisW.strength)} MIN`;
+  }
+
+  function mergeGym(data) {
+    let added = 0;
+    const okDay = v => /^\d{4}-\d\d-\d\d$/.test(v || "");
+    if (Array.isArray(data.gym)) for (const r of data.gym) {
+      if (!r || !okDay(r.date) || gymRec(r.date)) continue;
+      db.gym.push({ id: String(r.id || uid()), date: r.date, went: r.went !== false,
+        types: Array.isArray(r.types) ? r.types.filter(x => x === "cardio" || x === "strength") : [] });
+      added++;
+    }
+    db.gym.sort((a, b) => (a.date < b.date ? -1 : 1));
+    if (Array.isArray(data.workouts)) {
+      const ids = new Set(db.workouts.map(w => w.id));
+      for (const r of data.workouts) {
+        if (!r || !r.id || ids.has(String(r.id)) || !okDay(r.date) || typeof r.name !== "string") continue;
+        const w = { id: String(r.id), date: r.date, type: r.type === "strength" ? "strength" : "cardio", name: r.name.slice(0, 40), created: r.created };
+        ["minutes", "distKm", "calories", "hr", "sets", "reps", "kg"].forEach(k => { if (Number.isFinite(r[k]) && r[k] > 0) w[k] = r[k]; });
+        ["level", "incline", "note"].forEach(k => { if (typeof r[k] === "string" && r[k]) w[k] = r[k].slice(0, k === "note" ? 120 : 20); });
+        db.workouts.push(w); ids.add(w.id); added++;
+      }
+    }
+    return added;
+  }
+
   // ---------- trackers on/off ----------
   function applyModules() {
     const mods = db.settings.modules;
@@ -1315,7 +1578,7 @@
     $$("#mod-toggles input").forEach(c => (c.checked = !!mods[c.value]));
     $("#s-none").hidden = MODULES.some(m => mods[m]);
     const cur = $(".view.active");
-    const map = { "view-bp": "bp", "view-weight": "weight", "view-meds": "meds", "view-devices": "devices" };
+    const map = { "view-bp": "bp", "view-weight": "weight", "view-meds": "meds", "view-devices": "devices", "view-gym": "gym" };
     if (cur && map[cur.id] && !mods[map[cur.id]]) {
       const p = profiles.list.find(x => profMods(x.id)[map[cur.id]]);
       if (p) setTimeout(() => switchProfile(p.id)); else show("status");
@@ -1365,6 +1628,7 @@
         const due = liveMeds().filter(m => isPeriodic(m) && isDueOn(m, today) && medSlots(m).some(sl => !slotDose(m, sl, today))).map(m => esc(m.name.toUpperCase()));
         ln.push(["MEDS", (st || "--") + (due.length ? `<br><span class="warn">DUE: ${due.join(", ")}</span>` : "") + (low.length ? `<br><span class="bad">LOW: ${low.join(", ")}</span>` : "")]);
       }
+      if (mods.gym) ln.push(["EXERCISE", gymSummaryHtml()]);
       if (mods.devices) liveDevs().forEach(dv => {
         const s = devState(dv);
         ln.push([esc(dv.name.toUpperCase()), `<span class="${s.cls === "low" ? "bad" : s.cls === "soon" ? "warn" : ""}">${s.text}</span>`]);

@@ -537,3 +537,39 @@ input, select, textarea { max-width: 100%; }
 .badge.retired { background: #555; color: #000; }
 .med-log summary { color: var(--amber); }
 .dev-history li b { white-space: normal; text-align: right; }
+
+/* ---------- exercise ---------- */
+.readout.gym-readout { border-color: var(--red); margin-top: 12px; }
+.gym-line { display: flex; flex-wrap: wrap; align-items: baseline; gap: 2px 12px; }
+#s-gym { font-size: 26px; font-weight: 600; color: var(--peach); }
+#s-gym .ok { color: var(--green); } #s-gym .bad { color: var(--red); }
+.list-title.red { color: var(--red); border-color: var(--red); }
+.gym-went { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin: 10px 0 8px; }
+.gym-went .slot-box.done { border-color: var(--green); }
+.gym-went .slot-box.skip { border-color: var(--red); background: #2a1512; }
+.gym-went .slot-box.skip .box { background: var(--red); color: #000; }
+.gym-types { display: flex; gap: 8px; margin-bottom: 8px; }
+.gym-types button { flex: 1; height: 36px; border: 2px solid #444; background: transparent; color: var(--dim); border-radius: 18px; font-size: 16px; font-weight: 600; cursor: pointer; }
+.gym-types button.on[data-gtype=cardio] { background: var(--orange); border-color: var(--orange); color: #000; }
+.gym-types button.on[data-gtype=strength] { background: var(--blue); border-color: var(--blue); color: #000; }
+.gym-types[hidden] { display: none; }
+.gym-today { list-style: none; margin: 0 0 6px; padding: 0; }
+.gym-today li, .gym-log .ex { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 6px; align-items: center; padding: 6px 0; border-bottom: 1px solid #222; }
+.ex-name { font-size: 18px; color: var(--peach); overflow-wrap: anywhere; }
+.ex-name .tag { font-size: 11px; padding: 1px 6px; border-radius: 0 6px 6px 0; color: #000; margin-right: 6px; vertical-align: middle; }
+.tag.cardio { background: var(--orange); } .tag.strength { background: var(--blue); }
+.ex-meta { font-size: 14px; color: var(--dim); overflow-wrap: anywhere; }
+.gym-form[hidden], #ex-other[hidden] { display: none; }
+.gym-form .ex-cardio[hidden], .gym-form .ex-strength[hidden] { display: none; }
+.gym-stats { display: grid; grid-template-columns: 1fr 1fr; gap: 8px 12px; }
+.gym-stats div { border-left: 6px solid var(--red); padding-left: 8px; }
+.gym-stats b { display: block; font-size: 26px; color: var(--peach); font-weight: 600; line-height: 1.1; }
+.gym-stats span { font-size: 13px; color: var(--dim); }
+.legend { font-size: 12px; color: var(--dim); }
+.legend i { display: inline-block; width: 10px; height: 10px; margin: 0 3px 0 8px; vertical-align: middle; }
+.lg-c { background: var(--orange); } .lg-s { background: var(--blue); }
+.mini-select { background: #111; color: var(--peach); border: 0; border-bottom: 2px solid var(--red); font: inherit; font-size: 14px; max-width: 60%; padding: 2px 4px; }
+.gym-log > li.day { display: block; padding: 8px 0; border-bottom: 2px solid #333; }
+.gym-log .dhead { display: flex; justify-content: space-between; gap: 8px; font-size: 15px; color: var(--dim); flex-wrap: wrap; }
+.gym-log .dhead b { color: var(--peach); font-weight: 600; }
+.gym-log .dhead .went { color: var(--green); } .gym-log .dhead .skip { color: var(--red); }
