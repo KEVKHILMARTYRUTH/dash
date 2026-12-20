@@ -154,16 +154,23 @@
             <label>DOSAGE<input type="text" name="dose" maxlength="30" placeholder="e.g. 10 mg"></label>
           </div>
           <div class="grid2">
-            <label>HOW OFTEN
-              <select name="freq">
+            <label>TIME OF DAY
+              <select name="times">
                 <option value="am">AM</option>
                 <option value="pm">PM</option>
                 <option value="ampm">AM + PM</option>
-                <option value="daily">DAILY (ANY TIME)</option>
+                <option value="any">ANY TIME</option>
+              </select>
+            </label>
+            <label>REPEATS
+              <select name="repeat">
+                <option value="daily">DAILY</option>
                 <option value="weekly">WEEKLY</option>
                 <option value="monthly">MONTHLY</option>
               </select>
             </label>
+          </div>
+          <div class="grid2">
             <label>FORM
               <select name="form">
                 <option value="pill">PILL / TABLET</option>
@@ -177,6 +184,7 @@
                 <option value="other">OTHER</option>
               </select>
             </label>
+            <label>START DATE<input type="date" name="startDate" required></label>
           </div>
           <div class="grid2">
             <label><span class="u-per">PILLS</span> PER DOSE<input type="number" inputmode="decimal" name="perDose" min="0.25" max="1000" step="0.25" value="1" required></label>

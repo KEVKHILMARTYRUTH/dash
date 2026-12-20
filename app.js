@@ -523,15 +523,9 @@
 
 
   // ---------- medications ----------
-  // How often a med is taken, which check-off it belongs to, and how many doses a day that is.
-  const FREQ = {
-    am:      { label: "AM",      slots: ["AM"],       perDay: 1 },
-    pm:      { label: "PM",      slots: ["PM"],       perDay: 1 },
-    ampm:    { label: "AM + PM", slots: ["AM", "PM"], perDay: 2 },
-    daily:   { label: "DAILY",   slots: ["D"],        perDay: 1 },
-    weekly:  { label: "WEEKLY",  slots: ["W"],        perDay: 1 / 7 },
-    monthly: { label: "MONTHLY", slots: ["M"],        perDay: 12 / 365 },
-  };
+  // A schedule is a time of day (which check-off box) plus how often it repeats, from a start date.
+  const TIMES = { am: { label: "AM", slots: ["AM"] }, pm: { label: "PM", slots: ["PM"] }, ampm: { label: "AM + PM", slots: ["AM", "PM"] }, any: { label: "ANY TIME", slots: ["D"] } };
+  const REPEATS = { daily: "DAILY", weekly: "WEEKLY", monthly: "MONTHLY" };
   const BOX_LABEL = { AM: "AM", PM: "PM", D: "DAILY" };
   const DOSE_SLOTS = ["AM", "PM", "D", "W", "M", "NOON", "BED", "PRN"];
   const dayKey = (d = new Date()) => `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
@@ -544,21 +538,56 @@
   const num = n => (Math.round(n * 100) / 100).toString();
   let medDay = dayKey();
 
-  // Older versions stored AM/PM checkboxes (and midday / bedtime / as-needed); turn them into a frequency.
+  // Older versions stored AM/PM checkboxes, then a single frequency; turn them into time + repeat + start date.
   function migrateMed(m) {
-    if (!FREQ[m.freq]) {
-      const sl = (m.slots || []).map(x => ({ NOON: "AM", BED: "PM" }[x] || x));
-      m.freq = sl.includes("AM") && sl.includes("PM") ? "ampm" : sl.includes("AM") ? "am" : sl.includes("PM") ? "pm" : "daily";
+    if (!TIMES[m.times] || !REPEATS[m.repeat]) {
+      let f = m.freq;
+      if (!f) {
+        const sl = (m.slots || []).map(x => ({ NOON: "AM", BED: "PM" }[x] || x));
+        f = sl.includes("AM") && sl.includes("PM") ? "ampm" : sl.includes("AM") ? "am" : sl.includes("PM") ? "pm" : "daily";
+      }
+      m.times = { am: "am", pm: "pm", ampm: "ampm" }[f] || "any";
+      m.repeat = f === "weekly" || f === "monthly" ? f : "daily";
     }
-    delete m.slots;
+    if (!/^\d{4}-\d\d-\d\d$/.test(m.startDate || "")) {
+      // weekly/monthly used to count from the last dose; anchor on it so due days don't move
+      const last = isPeriodicRaw(m) && Array.isArray(db.doses) ? db.doses.filter(d => d.medId === m.id).map(d => d.date).sort().pop() : null;
+      m.startDate = last || (m.created ? dayKey(new Date(m.created)) : dayKey());
+    }
+    delete m.slots; delete m.freq;
     if (!Array.isArray(m.refills)) m.refills = [];
     return m;
   }
-  const migrateAll = () => db.meds.forEach(migrateMed);
+  const isPeriodicRaw = m => m.repeat === "weekly" || m.repeat === "monthly" || m.freq === "weekly" || m.freq === "monthly";
+  const migrateAll = () => {
+    db.meds.forEach(migrateMed);
+    db.doses.forEach(d => { if (d.slot === "W" || d.slot === "M") d.slot = "D"; });  // old weekly/monthly doses
+  };
   migrateAll();
 
-  const medSlots = m => FREQ[m.freq].slots;
-  const isPeriodic = m => m.freq === "weekly" || m.freq === "monthly";
+  const medSlots = m => TIMES[m.times].slots;
+  const isPeriodic = m => m.repeat !== "daily";
+  // Is this med due on that day? Weekly: every 7 days from the start. Monthly: same day of the month (or the month's last day).
+  function isDueOn(m, day) {
+    if (day < m.startDate) return false;
+    if (m.repeat === "weekly") return daysBetween(m.startDate, day) % 7 === 0;
+    if (m.repeat === "monthly") {
+      const sd = +m.startDate.slice(8), d = keyToDate(day);
+      const last = new Date(d.getFullYear(), d.getMonth() + 1, 0).getDate();
+      return d.getDate() === Math.min(sd, last);
+    }
+    return true;
+  }
+  function nextDueFrom(m, day) {
+    for (let i = 0, k = day < m.startDate ? m.startDate : day; i < 40; i++, k = addDays(k, 1)) if (isDueOn(m, k)) return k;
+    return null;
+  }
+  function scheduleLabel(m) {
+    const t = TIMES[m.times].label, sd = keyToDate(m.startDate);
+    const r = m.repeat === "weekly" ? `WEEKLY ON ${sd.toLocaleDateString(undefined, { weekday: "short" }).toUpperCase()}`
+      : m.repeat === "monthly" ? `MONTHLY ON DAY ${sd.getDate()}` : "DAILY";
+    return `${m.times === "any" ? "" : t + " · "}${r}`;
+  }
   const dosesFor = (medId, day) => db.doses.filter(d => d.medId === medId && (!day || d.date === day));
   const createdDay = x => (x.created ? dayKey(new Date(x.created)) : "0000-00-00");
 
@@ -577,40 +606,31 @@
     return Math.max(0, m.startCount + bought - taken);
   }
 
-  // Weekly / monthly: next due day is one interval after the last dose, or the day it was added.
-  function nextDue(m) {
-    const last = dosesFor(m.id).map(d => d.date).sort().pop();
-    if (!last) return createdDay(m) === "0000-00-00" ? dayKey() : createdDay(m);
-    return m.freq === "weekly" ? addDays(last, 7) : addMonths(last, 1);
-  }
-
-  // Estimated first day without enough pills.
+  // Estimated first day without enough: walk forward through the schedule using what's on hand.
   function runOut(m) {
     const today = dayKey();
-    const left = pillsLeft(m);
-    if (isPeriodic(m)) {
-      const doses = Math.floor(left / m.perDose);
-      let due = nextDue(m);
-      if (due < today) due = today;
-      const day = m.freq === "weekly" ? addDays(due, doses * 7) : addMonths(due, doses);
-      return { day, days: daysBetween(today, day) };
+    let left = pillsLeft(m), day = today;
+    for (let i = 0; i < 1500; i++, day = addDays(day, 1)) {
+      if (!isDueOn(m, day)) continue;
+      for (const sl of medSlots(m)) {
+        if (day === today && slotDose(m, sl, day)) continue;
+        left -= m.perDose;
+        if (left < 0) return { day, days: daysBetween(today, day) };
+      }
     }
-    const sl = medSlots(m);
-    const takenToday = dosesFor(m.id, today).filter(d => sl.includes(d.slot)).length;
-    const after = left - Math.max(0, sl.length - takenToday) * m.perDose;
-    if (after < 0) return { day: today, days: 0 };
-    const days = Math.floor(after / (m.perDose * sl.length)) + 1;
-    return { day: addDays(today, days), days };
+    return { day, days: daysBetween(today, day) };
   }
   const lastPurchased = m => m.refills.reduce((a, r) => (!a || r.date > a ? r.date : a), m.purchased || "");
 
-  const medsFor = slot => db.meds.filter(m => medSlots(m).includes(slot));
-  const slotDose = (m, slot, day) => db.doses.find(d => d.medId === m.id && d.date === day && d.slot === slot);
-  const slotDone = (slot, day) => { const ms = medsFor(slot); return ms.length > 0 && ms.every(m => slotDose(m, slot, day)); };
+  // Meds in a check-off box on a given day: right time of day and due that day.
+  const medsFor = (slot, day) => db.meds.filter(m => medSlots(m).includes(slot) && isDueOn(m, day));
+  const hasSlot = slot => db.meds.some(m => medSlots(m).includes(slot));
+  function slotDose(m, slot, day) { return db.doses.find(d => d.medId === m.id && d.date === day && d.slot === slot); }
+  const slotDone = (slot, day) => { const ms = medsFor(slot, day); return ms.length > 0 && ms.every(m => slotDose(m, slot, day)); };
 
   // One tap marks every pill for that time of day as taken (or un-marks them all).
   function toggleSlot(slot) {
-    const ms = medsFor(slot);
+    const ms = medsFor(slot, medDay);
     if (!ms.length) return;
     if (slotDone(slot, medDay)) {
       db.doses = db.doses.filter(d => !(d.date === medDay && d.slot === slot && ms.some(m => m.id === d.medId)));
@@ -631,29 +651,11 @@
     toast(`${BOX_LABEL[slot]} MEDS TAKEN`);
   }
 
-  function togglePeriodic(id) {
-    const m = db.meds.find(x => x.id === id);
-    if (!m) return;
-    const slot = medSlots(m)[0];
-    const d = slotDose(m, slot, medDay);
-    if (d) {
-      db.doses = db.doses.filter(x => x !== d);
-      save();
-      toast(`${m.name.toUpperCase()} UNMARKED`);
-      return;
-    }
-    const nd = { id: uid(), medId: m.id, date: medDay, slot, qty: m.perDose };
-    if (medDay === dayKey()) nd.takenAt = new Date().toISOString();
-    db.doses.push(nd);
-    save();
-    toast(`${m.name.toUpperCase()} TAKEN`);
-  }
-
   // Which of AM / PM show on Status. Until someone sets it, follow the meds they have.
   function statusSlotOn(sl) {
     const ss = db.settings.statusSlots;
     if (ss && typeof ss[sl] === "boolean") return ss[sl];
-    return medsFor(sl).length > 0;
+    return hasSlot(sl);
   }
   $("#slot-toggles").addEventListener("change", e => {
     if (!["AM", "PM"].includes(e.target.value)) return;
@@ -663,8 +665,8 @@
   });
 
   // Only times of day that have at least one med get a check-off box.
-  function boxSlots() {
-    return ["AM", "PM", "D"].filter(sl => medsFor(sl).length);
+  function boxSlots(day) {
+    return ["AM", "PM", "D"].filter(sl => medsFor(sl, day).length);
   }
 
   function renderMeds() {
@@ -673,17 +675,19 @@
     $("#day-next").disabled = medDay >= today;
 
     // check-off boxes: one per time of day, covering every pill due then
-    const slots = boxSlots();
+    const slots = boxSlots(medDay);
     const box = $("#med-today");
     box.classList.toggle("three", slots.length === 3);
     box.classList.toggle("one", slots.length === 1);
     if (!db.meds.length) {
       box.innerHTML = '<span class="empty-row">NO MEDICATIONS YET. ADD THEM BELOW, THEN CHECK THEM OFF HERE.</span>';
+    } else if (!slots.length) {
+      box.innerHTML = '<span class="empty-row">NOTHING DUE THIS DAY.</span>';
     } else {
       box.innerHTML = slots.map(slot => {
-        const ms = medsFor(slot);
+        const ms = medsFor(slot, medDay);
         const done = slotDone(slot, medDay);
-        const missed = !done && ms.length && medDay < today && ms.some(m => medDay >= createdDay(m));
+        const missed = !done && medDay < today;
         const first = done && ms.map(m => slotDose(m, slot, medDay)).find(d => d.takenAt);
         const meta = !ms.length ? "NONE SCHEDULED"
           : done ? `TAKEN${first ? " " + fmtTime(first.takenAt) : ""}`
@@ -693,18 +697,12 @@
       }).join("");
     }
 
-    // weekly / monthly meds: one row each, since they come due on different days
+    // weekly / monthly meds: when they're next due (they join the boxes above on their due days)
     $("#med-due").innerHTML = db.meds.filter(isPeriodic).map(m => {
-      const d = slotDose(m, medSlots(m)[0], medDay);
-      const due = nextDue(m);
-      let meta, cls = "";
-      if (d) meta = `TAKEN${d.takenAt ? " " + fmtTime(d.takenAt) : ""}`;
-      else if (due < medDay) { meta = `${FREQ[m.freq].label} · OVERDUE SINCE ${fmtDay(due)}`; cls = "late"; }
-      else if (due === medDay) { meta = `${FREQ[m.freq].label} · DUE TODAY`; cls = "due"; }
-      else meta = `${FREQ[m.freq].label} · NEXT DUE ${fmtDay(due)}`;
+      const nd = nextDueFrom(m, medDay);
+      const meta = nd === medDay ? `<span class="due">DUE ${medDay === dayKey() ? "TODAY" : "THIS DAY"}</span>` : `NEXT DUE ${nd ? fmtDay(nd) : "--"}`;
       return `<li><div><div class="med-name">${esc(m.name)} ${m.dose ? `<small>${esc(m.dose)}</small>` : ""}</div>
-        <div class="med-meta ${cls}">${meta}</div></div>
-        <button class="take ${d ? "done" : ""}" data-periodic="${m.id}">${d ? "✓ TAKEN" : "TAKE"}</button></li>`;
+        <div class="med-meta">${scheduleLabel(m)} · ${meta}</div></div></li>`;
     }).join("");
 
     // setup cards
@@ -714,7 +712,8 @@
       return `<div class="med-card ${m.kind}">
         <div class="head"><span class="name">${esc(m.name)}</span><span class="badge ${m.kind}">${m.kind === "rx" ? "RX" : "OTC"} · ${FORMS[formOf(m)][1] === "ML" ? "LIQUID" : formOf(m).toUpperCase()}</span></div>
         <div class="row"><span>DOSAGE</span><b>${esc(m.dose || "--")} · ${num(m.perDose)} ${unitWord(m, m.perDose)}</b></div>
-        <div class="row"><span>HOW OFTEN</span><b>${FREQ[m.freq].label}</b></div>
+        <div class="row"><span>HOW OFTEN</span><b>${scheduleLabel(m)}</b></div>
+        ${m.startDate > today ? `<div class="row"><span>STARTS</span><b class="soon">${fmtDay(m.startDate)}</b></div>` : ""}
         <div class="row"><span>${unitWord(m, 2)} LEFT</span><b class="${cls}">${num(left)}</b></div>
         <div class="row"><span>RUNS OUT</span><b class="${cls}">~${fmtDay(ro.day)} (${ro.days}D)</b></div>
         <div class="row"><span>LAST PICKED UP</span><b>${lp ? fmtDay(lp) : "--"}</b></div>
@@ -729,13 +728,13 @@
       $("#s-meds").innerHTML = '<span class="slot-stat none">--</span>';
       $("#s-meds-sub").textContent = "NO MEDICATIONS SET UP";
     } else {
-      $("#s-meds").innerHTML = boxSlots().filter(sl => sl === "D" || statusSlotOn(sl)).map(sl => {
-        const ms = medsFor(sl);
+      $("#s-meds").innerHTML = boxSlots(today).filter(sl => sl === "D" || statusSlotOn(sl)).map(sl => {
+        const ms = medsFor(sl, today);
         const st = !ms.length ? "none" : slotDone(sl, today) ? "taken" : "open";
         return `<span class="slot-stat ${st}">${BOX_LABEL[sl]}<small>${st === "taken" ? "✓" : st === "open" ? "✗" : "–"}</small></span>`;
       }).join("") || '<span class="slot-stat none">--</span>';
       const notes = [];
-      const dueNow = db.meds.filter(m => isPeriodic(m) && !slotDose(m, medSlots(m)[0], today) && nextDue(m) <= today);
+      const dueNow = db.meds.filter(m => isPeriodic(m) && isDueOn(m, today) && medSlots(m).some(sl => !slotDose(m, sl, today)));
       if (dueNow.length) notes.push(`<b class="cat-elevated">DUE: ${dueNow.map(m => esc(m.name.toUpperCase())).join(", ")}</b>`);
       const low = db.meds.map(m => [m, runOut(m)]).filter(([, r]) => r.days <= 7);
       if (low.length) notes.push(`<b class="cat-stage2">LOW: ${low.map(([m, r]) => `${esc(m.name.toUpperCase())} (${r.days}D)`).join(", ")}</b>`);
@@ -750,7 +749,6 @@
     const t = e.target.closest("button");
     if (!t) return;
     if (t.dataset.slotBox) toggleSlot(t.dataset.slotBox);
-    else if (t.dataset.periodic) togglePeriodic(t.dataset.periodic);
     else if (t.dataset.refill) refill(t.dataset.refill);
     else if (t.dataset.edit) openMedForm(db.meds.find(m => m.id === t.dataset.edit));
   });
@@ -790,7 +788,9 @@
       medForm.name.value = m.name;
       medForm.kind.value = m.kind;
       medForm.dose.value = m.dose || "";
-      medForm.freq.value = m.freq;
+      medForm.times.value = m.times;
+      medForm.repeat.value = m.repeat;
+      medForm.startDate.value = m.startDate;
       medForm.form.value = formOf(m);
       medForm.perDose.value = m.perDose;
       medForm.onHand.value = num(pillsLeft(m));
@@ -799,6 +799,7 @@
       medForm.note.value = m.note || "";
     } else {
       medForm.purchased.value = dayKey();
+      medForm.startDate.value = dayKey();
     }
     syncFormUnits();
     medForm.scrollIntoView({ behavior: "smooth", block: "start" });
@@ -820,7 +821,9 @@
       name: f.get("name").trim(),
       kind: f.get("kind") === "otc" ? "otc" : "rx",
       dose: f.get("dose").trim(),
-      freq: FREQ[f.get("freq")] ? f.get("freq") : "am",
+      times: TIMES[f.get("times")] ? f.get("times") : "am",
+      repeat: REPEATS[f.get("repeat")] ? f.get("repeat") : "daily",
+      startDate: f.get("startDate") || dayKey(),
       form: FORMS[f.get("form")] ? f.get("form") : "pill",
       perDose: parseFloat(f.get("perDose")) || 1,
       refillQty: parseFloat(f.get("refillQty")) || 0,
@@ -866,7 +869,8 @@
         const clean = migrateMed({
           id: String(r.id), name: r.name.slice(0, 60), kind: r.kind === "otc" ? "otc" : "rx",
           dose: String(r.dose || "").slice(0, 30), perDose: Number.isFinite(r.perDose) && r.perDose > 0 ? r.perDose : 1,
-          freq: r.freq, slots: r.slots, form: FORMS[r.form] ? r.form : "pill",
+          freq: r.freq, slots: r.slots, times: r.times, repeat: r.repeat,
+          startDate: typeof r.startDate === "string" ? r.startDate : undefined, form: FORMS[r.form] ? r.form : "pill",
           refillQty: Number.isFinite(r.refillQty) && r.refillQty > 0 ? r.refillQty : 0,
           startCount: r.startCount, purchased: typeof r.purchased === "string" ? r.purchased : "",
           note: String(r.note || "").slice(0, 120), created: r.created,
@@ -1188,10 +1192,10 @@
       }
       if (mods.meds && db.meds.length) {
         const today = dayKey();
-        const slots = boxSlots().filter(sl => sl === "D" || statusSlotOn(sl));
+        const slots = boxSlots(today).filter(sl => sl === "D" || statusSlotOn(sl));
         const st = slots.map(sl => `${BOX_LABEL[sl]} <span class="${slotDone(sl, today) ? "ok" : "bad"}">${slotDone(sl, today) ? "✓" : "✗"}</span>`).join("  ");
         const low = db.meds.filter(m => runOut(m).days <= 7).map(m => esc(m.name.toUpperCase()));
-        const due = db.meds.filter(m => isPeriodic(m) && !slotDose(m, medSlots(m)[0], today) && nextDue(m) <= today).map(m => esc(m.name.toUpperCase()));
+        const due = db.meds.filter(m => isPeriodic(m) && isDueOn(m, today) && medSlots(m).some(sl => !slotDose(m, sl, today))).map(m => esc(m.name.toUpperCase()));
         ln.push(["MEDS", (st || "--") + (due.length ? `<br><span class="warn">DUE: ${due.join(", ")}</span>` : "") + (low.length ? `<br><span class="bad">LOW: ${low.join(", ")}</span>` : "")]);
       }
       if (mods.devices) db.devices.forEach(dv => {
