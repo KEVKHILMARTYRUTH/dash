@@ -1,0 +1,150 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="apple-mobile-web-app-title" content="Health">
+<meta name="theme-color" content="#000000">
+<meta name="robots" content="noindex, nofollow">
+<title>Health</title>
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="apple-touch-icon" href="icons/apple-touch-icon.png">
+<link rel="icon" type="image/png" href="icons/icon-192.png">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Antonio:wght@400;600;700&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<div class="frame">
+  <!-- Top elbow + header -->
+  <header class="top">
+    <div class="elbow elbow-top"></div>
+    <div class="top-bar">
+      <div class="bar-seg c-peach"></div>
+      <h1 class="title">HEALTH&nbsp;LOG</h1>
+      <div class="bar-seg c-lilac short"></div>
+    </div>
+  </header>
+
+  <div class="body">
+    <nav class="side">
+      <button class="nav c-orange active" data-view="status"><span>STATUS</span><small>01</small></button>
+      <button class="nav c-lilac" data-view="bp"><span>PRESSURE</span><small>02</small></button>
+      <button class="nav c-blue" data-view="weight"><span>WEIGHT</span><small>03</small></button>
+      <button class="nav c-peach" data-view="data"><span>DATA</span><small>04</small></button>
+      <div class="side-fill c-tan"></div>
+    </nav>
+
+    <main>
+      <!-- STATUS -->
+      <section id="view-status" class="view active">
+        <h2 class="section-title">STATUS REPORT</h2>
+        <div class="readouts">
+          <div class="readout">
+            <div class="label c-lilac">BLOOD PRESSURE</div>
+            <div class="value" id="s-bp">---/--</div>
+            <div class="sub" id="s-bp-sub">NO READINGS</div>
+          </div>
+          <div class="readout">
+            <div class="label c-blue">WEIGHT</div>
+            <div class="value" id="s-wt">---</div>
+            <div class="sub" id="s-wt-sub">NO READINGS</div>
+          </div>
+        </div>
+        <div class="avg-row">
+          <div><span class="k">7-DAY BP AVG</span><span class="v" id="s-bp7">--</span></div>
+          <div><span class="k">30-DAY WEIGHT Δ</span><span class="v" id="s-wt30">--</span></div>
+        </div>
+        <div class="alert" id="s-backup"></div>
+        <div class="quick">
+          <button class="pill c-lilac" data-goto="bp">+ LOG PRESSURE</button>
+          <button class="pill c-blue" data-goto="weight">+ LOG WEIGHT</button>
+        </div>
+      </section>
+
+      <!-- BLOOD PRESSURE -->
+      <section id="view-bp" class="view">
+        <h2 class="section-title">BLOOD PRESSURE</h2>
+        <form id="bp-form" class="entry">
+          <div class="grid3">
+            <label>SYS<input type="number" inputmode="numeric" name="sys" min="50" max="260" required></label>
+            <label>DIA<input type="number" inputmode="numeric" name="dia" min="30" max="180" required></label>
+            <label>PULSE<input type="number" inputmode="numeric" name="pulse" min="20" max="250" placeholder="opt"></label>
+          </div>
+          <label>DATE / TIME<input type="datetime-local" name="at" required></label>
+          <label>NOTE<input type="text" name="note" maxlength="120" placeholder="optional"></label>
+          <button class="pill c-lilac wide" type="submit">RECORD</button>
+        </form>
+        <div class="chart-head">
+          <span>TREND</span>
+          <div class="range" data-chart="bp">
+            <button data-days="30" class="on">30D</button><button data-days="90">90D</button><button data-days="0">ALL</button>
+          </div>
+        </div>
+        <div class="chart" id="bp-chart"></div>
+        <h3 class="list-title">LOG</h3>
+        <ul class="log" id="bp-log"></ul>
+      </section>
+
+      <!-- WEIGHT -->
+      <section id="view-weight" class="view">
+        <h2 class="section-title">WEIGHT</h2>
+        <form id="wt-form" class="entry">
+          <label>WEIGHT (<span class="unit-label">LB</span>)<input type="number" inputmode="decimal" step="0.1" name="value" min="20" max="1000" required></label>
+          <label>DATE / TIME<input type="datetime-local" name="at" required></label>
+          <label>NOTE<input type="text" name="note" maxlength="120" placeholder="optional"></label>
+          <button class="pill c-blue wide" type="submit">RECORD</button>
+        </form>
+        <div class="chart-head">
+          <span>TREND</span>
+          <div class="range" data-chart="wt">
+            <button data-days="30" class="on">30D</button><button data-days="90">90D</button><button data-days="0">ALL</button>
+          </div>
+        </div>
+        <div class="chart" id="wt-chart"></div>
+        <h3 class="list-title">LOG</h3>
+        <ul class="log" id="wt-log"></ul>
+      </section>
+
+      <!-- DATA -->
+      <section id="view-data" class="view">
+        <h2 class="section-title">DATA BANKS</h2>
+        <p class="info" id="d-summary"></p>
+        <div class="stack">
+          <button class="pill c-orange wide" id="btn-export">SAVE BACKUP FILE</button>
+          <label class="pill c-peach wide file-pill">LOAD BACKUP FILE
+            <input type="file" id="file-import" accept=".json,application/json">
+          </label>
+          <button class="pill c-tan wide" id="btn-csv">EXPORT CSV (SPREADSHEET)</button>
+        </div>
+        <h3 class="list-title">SETTINGS</h3>
+        <div class="setting">
+          <span>WEIGHT UNIT</span>
+          <div class="range" id="unit-toggle">
+            <button data-unit="lb">LB</button><button data-unit="kg">KG</button>
+          </div>
+        </div>
+        <p class="info small">Data stays on this device only. Save a backup file to Files or iCloud Drive now and then; load it here to restore after clearing Safari data. Loading merges with what is already here (no duplicates).</p>
+        <button class="pill c-red wide" id="btn-wipe">ERASE ALL DATA</button>
+      </section>
+    </main>
+  </div>
+
+  <footer class="bottom">
+    <div class="elbow elbow-bottom"></div>
+    <div class="bottom-bar">
+      <div class="bar-seg c-blue"></div>
+      <div class="stardate" id="stamp">--</div>
+      <div class="bar-seg c-orange short"></div>
+    </div>
+  </footer>
+</div>
+
+<div class="toast" id="toast"></div>
+<script src="app.js"></script>
+</body>
+</html>
