@@ -35,7 +35,8 @@
       <button class="nav c-orange active" data-view="status"><span>STATUS</span><small>01</small></button>
       <button class="nav c-lilac" data-view="bp"><span>PRESSURE</span><small>02</small></button>
       <button class="nav c-blue" data-view="weight"><span>WEIGHT</span><small>03</small></button>
-      <button class="nav c-peach" data-view="data"><span>DATA</span><small>04</small></button>
+      <button class="nav c-amber" data-view="meds"><span>MEDS</span><small>04</small></button>
+      <button class="nav c-peach" data-view="data"><span>DATA</span><small>05</small></button>
       <div class="side-fill c-tan"></div>
     </nav>
 
@@ -55,6 +56,11 @@
             <div class="sub" id="s-wt-sub">NO READINGS</div>
           </div>
         </div>
+        <div class="readout meds-readout" id="s-meds-box">
+          <div class="label c-amber">MEDICATIONS</div>
+          <div class="value" id="s-meds">--</div>
+          <div class="sub" id="s-meds-sub">NONE SET UP</div>
+        </div>
         <div class="avg-row">
           <div><span class="k">7-DAY BP AVG</span><span class="v" id="s-bp7">--</span></div>
           <div><span class="k">30-DAY WEIGHT Δ</span><span class="v" id="s-wt30">--</span></div>
@@ -63,6 +69,7 @@
         <div class="quick">
           <button class="pill c-lilac" data-goto="bp">+ LOG PRESSURE</button>
           <button class="pill c-blue" data-goto="weight">+ LOG WEIGHT</button>
+          <button class="pill c-amber" data-goto="meds">MEDS CHECK-OFF</button>
         </div>
       </section>
 
@@ -108,6 +115,48 @@
         <div class="chart" id="wt-chart"></div>
         <h3 class="list-title">LOG</h3>
         <ul class="log" id="wt-log"></ul>
+      </section>
+
+      <!-- MEDICATIONS -->
+      <section id="view-meds" class="view">
+        <h2 class="section-title">MEDICATIONS</h2>
+        <div class="day-nav">
+          <button id="day-prev" aria-label="Previous day">◀</button>
+          <span id="day-label">TODAY</span>
+          <button id="day-next" aria-label="Next day">▶</button>
+        </div>
+        <ul class="checkoff" id="med-today"></ul>
+        <h3 class="list-title amber">SUPPLY</h3>
+        <div id="med-supply"></div>
+        <button class="pill c-amber wide" id="btn-add-med">+ ADD MEDICATION</button>
+
+        <form id="med-form" class="entry med-form" hidden>
+          <h3 class="list-title amber" id="med-form-title">NEW MEDICATION</h3>
+          <input type="hidden" name="id">
+          <label>NAME<input type="text" name="name" maxlength="60" required placeholder="e.g. Lisinopril"></label>
+          <div class="grid2">
+            <label>TYPE
+              <select name="kind"><option value="rx">PRESCRIPTION</option><option value="otc">OTC / VITAMIN</option></select>
+            </label>
+            <label>DOSAGE<input type="text" name="dose" maxlength="30" placeholder="e.g. 10 mg"></label>
+          </div>
+          <label>PILLS PER DOSE<input type="number" inputmode="decimal" name="perDose" min="0.25" max="20" step="0.25" value="1" required></label>
+          <fieldset class="slots">
+            <legend>WHEN (LEAVE ALL OFF FOR "AS NEEDED")</legend>
+            <label><input type="checkbox" name="slot" value="AM"><span>AM</span></label>
+            <label><input type="checkbox" name="slot" value="NOON"><span>MIDDAY</span></label>
+            <label><input type="checkbox" name="slot" value="PM"><span>PM</span></label>
+            <label><input type="checkbox" name="slot" value="BED"><span>BEDTIME</span></label>
+          </fieldset>
+          <div class="grid2">
+            <label>PILLS ON HAND NOW<input type="number" inputmode="decimal" name="onHand" min="0" max="5000" step="0.25" required></label>
+            <label>LAST PURCHASED<input type="date" name="purchased"></label>
+          </div>
+          <label>NOTE<input type="text" name="note" maxlength="120" placeholder="optional (pharmacy, Rx #, with food...)"></label>
+          <button class="pill c-amber wide" type="submit">SAVE</button>
+          <button class="pill c-tan wide" type="button" id="med-cancel">CANCEL</button>
+          <button class="pill c-red wide" type="button" id="med-delete" hidden>DELETE MEDICATION</button>
+        </form>
       </section>
 
       <!-- DATA -->
