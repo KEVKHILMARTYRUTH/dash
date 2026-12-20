@@ -6,21 +6,21 @@
   const PROFILES_KEY = "healthlog.profiles";
   const dataKey = id => (id === "main" ? "healthlog.v1" : "healthlog.v1." + id);
   const exportKey = id => (id === "main" ? "healthlog.lastExport" : "healthlog.lastExport." + id);
-  const MODULES = ["bp", "weight", "meds", "devices", "gym"];
+  const MODULES = ["bp", "weight", "meds", "devices", "gym", "food"];
   const KG_PER_LB = 0.45359237;
 
   // ---------- storage ----------
   const blank = () => ({
     version: 2,
-    settings: { unit: "lb", modules: { bp: true, weight: true, meds: true, devices: true, gym: true } },
-    bp: [], weight: [], meds: [], doses: [], devices: [], gym: [], workouts: [],
+    settings: { unit: "lb", modules: { bp: true, weight: true, meds: true, devices: true, gym: true, food: true } },
+    bp: [], weight: [], meds: [], doses: [], devices: [], gym: [], workouts: [], feedings: [],
   });
 
   function normalize(d) {
     const b = blank();
     d.settings = Object.assign({}, b.settings, d.settings);
     d.settings.modules = Object.assign({}, b.settings.modules, d.settings.modules);
-    for (const k of ["bp", "weight", "meds", "doses", "devices", "gym", "workouts"]) if (!Array.isArray(d[k])) d[k] = [];
+    for (const k of ["bp", "weight", "meds", "doses", "devices", "gym", "workouts", "feedings"]) if (!Array.isArray(d[k])) d[k] = [];
     return d;
   }
 
@@ -113,7 +113,7 @@
   }
 
   // ---------- navigation ----------
-  const VIEW_MOD = { bp: "bp", weight: "weight", meds: "meds", devices: "devices", gym: "gym" };
+  const VIEW_MOD = { bp: "bp", weight: "weight", meds: "meds", devices: "devices", gym: "gym", food: "food" };
   const profMods = id => (id === profiles.active ? db.settings.modules : load(id).settings.modules);
   // ---------- fit text to the screen (no sideways scrolling) ----------
   function fitText() {
@@ -150,6 +150,7 @@
     closeMedForm(); closeDevForm();
     queueFit();
     if (view === "meds") { medDay = dayKey(); renderMeds(); }
+    if (view === "food") { foodDay = dayKey(); renderFood(); }
     if (view === "gym") { gymDay = dayKey(); closeExForm(); renderGym(); }
     if (view === "bp" || view === "weight") {
       $$(`#view-${view} input[name=at]`).forEach(i => (i.value = localInputValue()));
@@ -295,7 +296,7 @@
     }
 
     // backup reminder
-    const total = bp.length + wt.length + db.meds.length + db.devices.length + db.gym.length + db.workouts.length;
+    const total = bp.length + wt.length + db.meds.length + db.devices.length + db.gym.length + db.workouts.length + db.feedings.length;
     const lastExp = localStorage.getItem(exportKey(profiles.active));
     const alertEl = $("#s-backup");
     if (total === 0) {
@@ -348,6 +349,7 @@
     renderMeds();
     renderDevices();
     renderGym();
+    renderFood();
     renderProfiles();
     applyModules();
   }
@@ -431,6 +433,7 @@
       rows.push(["device-started", u.start, "", "", "", "", "", dv.name]);
       if (u.failedAt) rows.push(["device-failed", u.failedAt, "", "", "", "", "", `${dv.name} (lost ${fmtD1(useSummary(dv, u).lost)} days)`]);
     }));
+    db.feedings.forEach(f => rows.push(["feeding", f.at || f.date, "", "", "", "", "", f.slot]));
     db.gym.forEach(g => rows.push([g.went ? "gym-went" : "gym-skipped", g.date, "", "", "", "", "", (g.types || []).join(" + ")]));
     db.workouts.forEach(w => rows.push(["exercise", w.date, "", "", "", "", "", `${w.type}: ${w.name} · ${exMetrics(w)}${w.note ? " · " + w.note : ""}`]));
     rows.sort((a, b) => (a[1] < b[1] ? -1 : 1));
@@ -446,8 +449,8 @@
 
   // Merge one profile's backup into the loaded profile (db). Returns how many items were new.
   function mergeProfileData(data) {
-    const wasEmpty = !db.bp.length && !db.weight.length && !db.meds.length && !db.devices.length && !db.gym.length && !db.workouts.length;
-    let added = mergeMeds(data) + mergeGym(data);
+    const wasEmpty = !db.bp.length && !db.weight.length && !db.meds.length && !db.devices.length && !db.gym.length && !db.workouts.length && !db.feedings.length;
+    let added = mergeMeds(data) + mergeGym(data) + mergeFood(data);
     for (const kind of ["bp", "weight"]) {
       const ids = new Set(db[kind].map(r => r.id));
       const sigs = new Set(db[kind].map(r => kind === "bp" ? `${r.at}|${r.sys}|${r.dia}` : `${r.at}|${r.kg.toFixed(3)}`));
@@ -1567,6 +1570,53 @@
     return added;
   }
 
+  // ---------- food: AM / PM feeding ----------
+  let foodDay = dayKey();
+  const fed = (day, slot) => db.feedings.find(f => f.date === day && f.slot === slot);
+  const foodSummaryHtml = day => ["AM", "PM"].map(sl =>
+    `${sl} <span class="${fed(day, sl) ? "ok" : "bad"}">${fed(day, sl) ? "✓" : "✗"}</span>`).join("  ");
+  $("#food-prev").addEventListener("click", () => { foodDay = addDays(foodDay, -1); renderFood(); });
+  $("#food-next").addEventListener("click", () => { if (foodDay < dayKey()) { foodDay = addDays(foodDay, 1); renderFood(); } });
+  $("#view-food").addEventListener("click", e => {
+    const t = e.target.closest("[data-feed]");
+    if (!t) return;
+    const sl = t.dataset.feed, f = fed(foodDay, sl);
+    if (f) db.feedings = db.feedings.filter(x => x !== f);
+    else db.feedings.push({ id: uid(), date: foodDay, slot: sl, ...(foodDay === dayKey() ? { at: new Date().toISOString() } : {}) });
+    save();
+  });
+  function renderFood() {
+    const today = dayKey();
+    $("#food-day-label").textContent = foodDay === today ? "TODAY · " + fmtDay(foodDay) : fmtDay(foodDay);
+    $("#food-next").disabled = foodDay >= today;
+    $$("[data-feed]").forEach(b => {
+      const f = fed(foodDay, b.dataset.feed);
+      const missed = !f && foodDay < today;
+      b.classList.toggle("done", !!f);
+      b.classList.toggle("missed", missed);
+      $(".box", b).textContent = f ? "✓" : "";
+      $(".slot-meta", b).textContent = f ? (f.at ? "DONE " + fmtTime(f.at) : "DONE") : missed ? "MISSED" : "TAP WHEN DONE";
+    });
+    const days = Array.from({ length: 14 }, (_, i) => addDays(today, -i));
+    $("#food-log").innerHTML = '<li class="head"><span>DAY</span><b>AM</b><b>PM</b></li>' + days.map(d =>
+      `<li><span>${fmtDay(d)}</span>${["AM", "PM"].map(sl => `<b class="${fed(d, sl) ? "ok" : d < today ? "bad" : ""}">${fed(d, sl) ? "✓" : d < today ? "✗" : "–"}</b>`).join("")}</li>`).join("");
+    const past = days.slice(1), done = past.reduce((a, d) => a + (fed(d, "AM") ? 1 : 0) + (fed(d, "PM") ? 1 : 0), 0);
+    $("#food-rate").textContent = `${done} OF ${past.length * 2} FEEDINGS DONE IN THE 13 DAYS BEFORE TODAY.`;
+    $("#s-food").innerHTML = ["AM", "PM"].map(sl =>
+      `<span>${sl} <span class="${fed(today, sl) ? "ok" : "bad"}">${fed(today, sl) ? "✓" : "✗"}</span></span>`).join("");
+  }
+  function mergeFood(data) {
+    if (!Array.isArray(data.feedings)) return 0;
+    let added = 0;
+    for (const f of data.feedings) {
+      if (!f || !/^\d{4}-\d\d-\d\d$/.test(f.date || "") || (f.slot !== "AM" && f.slot !== "PM") || fed(f.date, f.slot)) continue;
+      const n = { id: String(f.id || uid()), date: f.date, slot: f.slot };
+      if (typeof f.at === "string" && !isNaN(new Date(f.at))) n.at = new Date(f.at).toISOString();
+      db.feedings.push(n); added++;
+    }
+    return added;
+  }
+
   // ---------- trackers on/off ----------
   function applyModules() {
     const mods = db.settings.modules;
@@ -1578,7 +1628,7 @@
     $$("#mod-toggles input").forEach(c => (c.checked = !!mods[c.value]));
     $("#s-none").hidden = MODULES.some(m => mods[m]);
     const cur = $(".view.active");
-    const map = { "view-bp": "bp", "view-weight": "weight", "view-meds": "meds", "view-devices": "devices", "view-gym": "gym" };
+    const map = { "view-bp": "bp", "view-weight": "weight", "view-meds": "meds", "view-devices": "devices", "view-gym": "gym", "view-food": "food" };
     if (cur && map[cur.id] && !mods[map[cur.id]]) {
       const p = profiles.list.find(x => profMods(x.id)[map[cur.id]]);
       if (p) setTimeout(() => switchProfile(p.id)); else show("status");
@@ -1629,6 +1679,7 @@
         ln.push(["MEDS", (st || "--") + (due.length ? `<br><span class="warn">DUE: ${due.join(", ")}</span>` : "") + (low.length ? `<br><span class="bad">LOW: ${low.join(", ")}</span>` : "")]);
       }
       if (mods.gym) ln.push(["EXERCISE", gymSummaryHtml()]);
+      if (mods.food) ln.push(["FOOD", foodSummaryHtml(dayKey())]);
       if (mods.devices) liveDevs().forEach(dv => {
         const s = devState(dv);
         ln.push([esc(dv.name.toUpperCase()), `<span class="${s.cls === "low" ? "bad" : s.cls === "soon" ? "warn" : ""}">${s.text}</span>`]);

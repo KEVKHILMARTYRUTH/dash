@@ -40,10 +40,11 @@
       <button class="nav c-orange active" data-view="status"><span>STATUS</span><small>01</small></button>
       <button class="nav c-lilac" data-view="bp" data-mod="bp"><span>PRESSURE</span><small>02</small></button>
       <button class="nav c-blue" data-view="weight" data-mod="weight"><span>WEIGHT</span><small>03</small></button>
-      <button class="nav c-amber" data-view="meds" data-mod="meds"><span>MEDS</span><small>04</small></button>
-      <button class="nav c-green" data-view="devices" data-mod="devices"><span>DEVICES</span><small>05</small></button>
-      <button class="nav c-red" data-view="gym" data-mod="gym"><span>EXERCISE</span><small>06</small></button>
-      <button class="nav c-peach" data-view="data"><span>DATA</span><small>07</small></button>
+      <button class="nav c-red" data-view="gym" data-mod="gym"><span>EXERCISE</span><small>04</small></button>
+      <button class="nav c-amber" data-view="meds" data-mod="meds"><span>MEDS</span><small>05</small></button>
+      <button class="nav c-tan" data-view="food" data-mod="food"><span>FOOD</span><small>06</small></button>
+      <button class="nav c-green" data-view="devices" data-mod="devices"><span>DEVICES</span><small>07</small></button>
+      <button class="nav c-peach" data-view="data"><span>DATA</span><small>08</small></button>
       <div class="side-fill c-tan"></div>
     </nav>
 
@@ -63,6 +64,16 @@
             <div class="sub" id="s-wt-sub">NO READINGS</div>
           </div>
         </div>
+        <div class="readouts duo">
+          <div class="readout gym-readout" data-mod="gym">
+            <div class="label c-red">EXERCISE</div>
+            <div class="gym-line"><span id="s-gym">--</span><span class="sub" id="s-gym-sub"></span></div>
+          </div>
+          <div class="readout food-readout" data-mod="food">
+            <div class="label c-tan">FOOD</div>
+            <div class="gym-line"><span id="s-food" class="food-stat"></span></div>
+          </div>
+        </div>
         <div class="readout meds-readout" id="s-meds-box" data-mod="meds">
           <div class="label c-amber">MEDICATIONS</div>
           <div class="value" id="s-meds">--</div>
@@ -71,10 +82,6 @@
         <div class="readout dev-readout" data-mod="devices">
           <div class="label c-green">DEVICES</div>
           <div id="s-dev" class="dev-lines"></div>
-        </div>
-        <div class="readout gym-readout" data-mod="gym">
-          <div class="label c-red">EXERCISE</div>
-          <div class="gym-line"><span id="s-gym">--</span><span class="sub" id="s-gym-sub"></span></div>
         </div>
         <p class="info small" id="s-none" hidden>ALL TRACKERS ARE OFF FOR THIS PROFILE. TURN THEM ON IN DATA.</p>
         <div class="avg-row">
@@ -298,6 +305,23 @@
         <ul class="log gym-log" id="gym-log"></ul>
       </section>
 
+      <!-- FOOD -->
+      <section id="view-food" class="view">
+        <h2 class="section-title">FOOD</h2>
+        <div class="day-nav food-nav">
+          <button id="food-prev" aria-label="Previous day">◀</button>
+          <span id="food-day-label">TODAY</span>
+          <button id="food-next" aria-label="Next day">▶</button>
+        </div>
+        <div class="checkoff food-boxes">
+          <button class="slot-box" data-feed="AM"><span class="box"></span><span class="slot-name">AM FEEDING</span><span class="slot-meta"></span></button>
+          <button class="slot-box" data-feed="PM"><span class="box"></span><span class="slot-name">PM FEEDING</span><span class="slot-meta"></span></button>
+        </div>
+        <h3 class="list-title tan">LAST 14 DAYS</h3>
+        <ul class="food-log" id="food-log"></ul>
+        <p class="info small" id="food-rate"></p>
+      </section>
+
       <!-- DATA -->
       <section id="view-data" class="view">
         <h2 class="section-title">DATA BANKS</h2>
@@ -318,6 +342,7 @@
           <label><input type="checkbox" value="meds"><span>MEDICATIONS</span></label>
           <label><input type="checkbox" value="devices"><span>DEVICES</span></label>
           <label><input type="checkbox" value="gym"><span>EXERCISE</span></label>
+          <label><input type="checkbox" value="food"><span>FOOD</span></label>
         </div>
         <p class="info small">Turning one off hides it; its data is kept and comes back if you turn it on again.</p>
         <div data-mod="meds">

@@ -573,3 +573,34 @@ input, select, textarea { max-width: 100%; }
 .gym-log .dhead { display: flex; justify-content: space-between; gap: 8px; font-size: 15px; color: var(--dim); flex-wrap: wrap; }
 .gym-log .dhead b { color: var(--peach); font-weight: 600; }
 .gym-log .dhead .went { color: var(--green); } .gym-log .dhead .skip { color: var(--red); }
+
+/* profile tabs: always one line; names shrink, then trim with … */
+.profiles { flex-wrap: nowrap; overflow: hidden; }
+.profiles button { flex: 0 1 auto; min-width: 0; padding: 0 12px; }
+.profiles button.add, .profiles button.all { flex: none; }
+.profiles button .fit.wrapped { white-space: nowrap; text-overflow: ellipsis; overflow: hidden; }
+
+/* ---------- food ---------- */
+.readout.food-readout { border-color: var(--tan); margin-top: 12px; }
+.food-stat { font-size: 26px; font-weight: 600; color: var(--peach); display: flex; gap: 18px; }
+.food-stat .ok { color: var(--green); } .food-stat .bad { color: var(--red); }
+.food-nav, .food-nav button { color: var(--tan); }
+.food-boxes { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin: 10px 0; }
+.food-boxes .slot-box { border-color: var(--tan); color: var(--tan); }
+.food-boxes .slot-box.done { background: var(--tan); color: #000; }
+.food-boxes .slot-box.missed { border-color: var(--red); color: var(--red); }
+.list-title.tan { color: var(--tan); border-color: var(--tan); }
+.food-log { list-style: none; margin: 0; padding: 0; }
+.food-log li { display: grid; grid-template-columns: minmax(0, 1fr) 54px 54px; gap: 6px; align-items: center; padding: 5px 0; border-bottom: 1px solid #222; font-size: 16px; color: var(--dim); }
+.food-log li b { text-align: center; font-weight: 600; }
+.food-log .ok { color: var(--green); } .food-log .bad { color: var(--red); }
+.food-log li.head { color: var(--tan); font-size: 13px; }
+/* exercise + food share a row on Status */
+.readouts.duo { grid-template-columns: 1fr 1fr; margin-top: 12px; }
+.readouts.duo .readout { margin-top: 0; }
+.readouts.duo #s-gym, .readouts.duo .food-stat { font-size: 22px; }
+.readouts.duo .food-stat { gap: 10px; }
+.readouts.duo .sub { font-size: 13px; }
+/* tabs keep a readable minimum; if there are too many they slide within the row, which never changes height */
+.profiles { overflow-x: auto; }
+.profiles button { min-width: 46px; padding: 0 9px; }
