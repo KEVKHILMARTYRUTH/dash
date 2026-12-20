@@ -5,7 +5,10 @@ Data lives only in the browser's local storage on the device.
 
 - **Status**: latest readings, 7-day BP average, 30-day weight change, backup reminder.
 - **Pressure / Weight**: log entries, trend chart (30d / 90d / all), history with delete.
-- **Meds**: set up each prescription or OTC vitamin once (dosage, AM and/or PM, pills on hand, last purchased, refills). Daily logging is two boxes: AM pills and PM pills. Checking one deducts every pill scheduled for that time; a missed box deducts nothing, so pills left and the run-out date stay accurate.
+- **Profiles**: tabs at the top, one per person. Each profile has its own data, trackers and backup file.
+- **Meds**: set up each prescription or OTC vitamin once (dosage, how often: AM, PM, AM + PM, daily, weekly or monthly, pills on hand, refill amount, last picked up). Daily logging is one box per time of day (AM, PM, and Daily if used); weekly and monthly meds get their own TAKE row when due. Only checked doses are deducted. + REFILL resets pills on hand to the refill amount and sets the pick-up date to today.
+- **Devices**: supplies used one at a time until they expire (sensors, infusion sets, lenses). START NEW begins the next one and uses a spare; shows time left, expiry, spares and how long they cover.
+- **Trackers**: turn blood pressure, weight, meds or devices on or off per profile in Data.
 - **Refresh** (↻ top right, or in Data): pulls the newest version of the site.
 - **Data**: save a JSON backup (iPhone share sheet → Save to Files), load it back (merges, no duplicates), CSV export, lb/kg.
 

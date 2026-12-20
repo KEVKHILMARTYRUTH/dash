@@ -6,6 +6,7 @@
   --tan: #ffaa77;
   --red: #dd6655;
   --amber: #ffbb33;
+  --green: #99cc99;
   --text: #ffcc99;
   --dim: #8a7a6a;
   --side: 86px;
@@ -30,6 +31,7 @@ button, input { font-family: inherit; letter-spacing: inherit; }
 .c-tan    { background: var(--tan); }
 .c-red    { background: var(--red); }
 .c-amber  { background: var(--amber); }
+.c-green  { background: var(--green); }
 
 /* ---------- frame ---------- */
 .frame {
@@ -110,7 +112,7 @@ button, input { font-family: inherit; letter-spacing: inherit; }
 }
 .nav {
   border: 0;
-  height: 64px;
+  height: 58px;
   color: #000;
   text-align: right;
   padding: 6px 8px;
@@ -350,3 +352,85 @@ main {
 }
 .slots input:checked + span { background: var(--amber); color: #000; }
 #s-meds small { color: var(--amber); font-size: 30px; margin: 0 10px 0 2px; }
+
+/* ---------- profiles ---------- */
+.profiles {
+  flex: none;
+  display: flex;
+  gap: 6px;
+  overflow-x: auto;
+  flex: 1;
+  min-width: 0;
+  scrollbar-width: none;
+}
+.profiles::-webkit-scrollbar { display: none; }
+.profiles button {
+  flex: none;
+  border: 0;
+  height: 32px;
+  padding: 0 16px;
+  border-radius: 16px;
+  background: #222;
+  color: var(--dim);
+  font-size: 16px;
+  font-weight: 600;
+  cursor: pointer;
+}
+.profiles button.on { background: var(--blue); color: #000; }
+.profiles button.add { background: transparent; border: 2px solid #333; color: var(--dim); padding: 0 12px; }
+[data-mod].off { display: none !important; }
+
+/* ---------- meds: extra slots + weekly/monthly ---------- */
+.checkoff.three { grid-template-columns: 1fr 1fr 1fr; }
+.checkoff.three .slot-box { min-height: 118px; padding: 12px 4px; }
+.checkoff.three .slot-name { font-size: 20px; }
+.due-list { list-style: none; margin: 10px 0 0; padding: 0; }
+.due-list li { display: grid; grid-template-columns: 1fr auto; gap: 8px; align-items: center; padding: 8px 0; border-bottom: 1px solid #222; }
+.due-list .med-name { font-size: 18px; color: var(--peach); }
+.due-list .med-meta { font-size: 13px; color: var(--dim); }
+.due-list .med-meta.due { color: var(--amber); }
+.due-list .med-meta.late { color: var(--red); }
+#s-meds { display: flex; gap: 18px; flex-wrap: wrap; }
+#s-meds .slot-stat { display: inline-flex; align-items: baseline; }
+#s-meds .slot-stat.taken small { color: #99cc66; }
+#s-meds .slot-stat.open { color: #6d6156; }
+#s-meds .slot-stat.open small { color: var(--red); }
+#s-meds .slot-stat.none { color: #333; }
+#s-meds .slot-stat.none small { color: #333; }
+
+/* ---------- devices ---------- */
+.readout.dev-readout { border-color: var(--green); margin-top: 12px; }
+.dev-lines { font-size: 17px; color: var(--peach); margin-top: 4px; }
+.dev-lines div { display: flex; justify-content: space-between; gap: 8px; }
+.dev-lines .sub { color: var(--dim); font-size: 14px; }
+.list-title.green { color: var(--green); border-color: var(--green); }
+.med-card.dev { border-color: var(--green); }
+.badge.dev { background: var(--green); }
+.dev-form input, .dev-form select { border-color: var(--green); }
+.dev-form label { color: var(--green); }
+.dev-form input[type="date"], .dev-form input[type="datetime-local"], .med-form input[type="date"] { font-size: 17px; min-height: 44px; }
+.bar { height: 10px; background: #222; border-radius: 5px; overflow: hidden; margin: 6px 0 2px; }
+.bar i { display: block; height: 100%; background: var(--green); }
+.bar i.soon { background: var(--amber); }
+.bar i.low { background: var(--red); }
+#btn-add-dev { margin-top: 4px; }
+
+/* ---------- tracker toggles ---------- */
+.toggles { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; }
+.toggles label { display: block; }
+.toggles input { position: absolute; opacity: 0; width: 1px; height: 1px; }
+.toggles span { display: block; text-align: center; padding: 10px 4px; border-radius: 18px; background: #222; color: var(--dim); font-size: 15px; }
+.toggles input:checked + span { background: var(--orange); color: #000; }
+#btn-del-profile { margin-top: 8px; }
+.take {
+  border: 2px solid var(--amber); background: transparent; color: var(--amber);
+  min-width: 92px; height: 40px; border-radius: 20px; font-size: 16px; font-weight: 600; cursor: pointer;
+}
+.take.done { background: var(--amber); color: #000; }
+.med-card .actions button { font-size: 13px; }
+
+.profiles-row { display: flex; gap: 14px; flex: none; }
+.profiles-spacer { width: var(--side); flex: none; }
+.dev-form[hidden] { display: none; }
+.readout .value#s-meds { font-size: 34px; gap: 4px 20px; }
+#s-meds small { font-size: 22px; }

@@ -30,13 +30,19 @@
     </div>
   </header>
 
+  <div class="profiles-row">
+    <div class="profiles-spacer c-orange"></div>
+    <div class="profiles" id="profile-tabs" role="tablist" aria-label="Profiles"></div>
+  </div>
+
   <div class="body">
     <nav class="side">
       <button class="nav c-orange active" data-view="status"><span>STATUS</span><small>01</small></button>
-      <button class="nav c-lilac" data-view="bp"><span>PRESSURE</span><small>02</small></button>
-      <button class="nav c-blue" data-view="weight"><span>WEIGHT</span><small>03</small></button>
-      <button class="nav c-amber" data-view="meds"><span>MEDS</span><small>04</small></button>
-      <button class="nav c-peach" data-view="data"><span>DATA</span><small>05</small></button>
+      <button class="nav c-lilac" data-view="bp" data-mod="bp"><span>PRESSURE</span><small>02</small></button>
+      <button class="nav c-blue" data-view="weight" data-mod="weight"><span>WEIGHT</span><small>03</small></button>
+      <button class="nav c-amber" data-view="meds" data-mod="meds"><span>MEDS</span><small>04</small></button>
+      <button class="nav c-green" data-view="devices" data-mod="devices"><span>DEVICES</span><small>05</small></button>
+      <button class="nav c-peach" data-view="data"><span>DATA</span><small>06</small></button>
       <div class="side-fill c-tan"></div>
     </nav>
 
@@ -45,31 +51,37 @@
       <section id="view-status" class="view active">
         <h2 class="section-title">STATUS REPORT</h2>
         <div class="readouts">
-          <div class="readout">
+          <div class="readout" data-mod="bp">
             <div class="label c-lilac">BLOOD PRESSURE</div>
             <div class="value" id="s-bp">---/--</div>
             <div class="sub" id="s-bp-sub">NO READINGS</div>
           </div>
-          <div class="readout">
+          <div class="readout wt-readout" data-mod="weight">
             <div class="label c-blue">WEIGHT</div>
             <div class="value" id="s-wt">---</div>
             <div class="sub" id="s-wt-sub">NO READINGS</div>
           </div>
         </div>
-        <div class="readout meds-readout" id="s-meds-box">
+        <div class="readout meds-readout" id="s-meds-box" data-mod="meds">
           <div class="label c-amber">MEDICATIONS</div>
           <div class="value" id="s-meds">--</div>
           <div class="sub" id="s-meds-sub">NONE SET UP</div>
         </div>
+        <div class="readout dev-readout" data-mod="devices">
+          <div class="label c-green">DEVICES</div>
+          <div id="s-dev" class="dev-lines"></div>
+        </div>
+        <p class="info small" id="s-none" hidden>ALL TRACKERS ARE OFF FOR THIS PROFILE. TURN THEM ON IN DATA.</p>
         <div class="avg-row">
-          <div><span class="k">7-DAY BP AVG</span><span class="v" id="s-bp7">--</span></div>
-          <div><span class="k">30-DAY WEIGHT Δ</span><span class="v" id="s-wt30">--</span></div>
+          <div data-mod="bp"><span class="k">7-DAY BP AVG</span><span class="v" id="s-bp7">--</span></div>
+          <div data-mod="weight"><span class="k">30-DAY WEIGHT Δ</span><span class="v" id="s-wt30">--</span></div>
         </div>
         <div class="alert" id="s-backup"></div>
         <div class="quick">
-          <button class="pill c-lilac" data-goto="bp">+ LOG PRESSURE</button>
-          <button class="pill c-blue" data-goto="weight">+ LOG WEIGHT</button>
-          <button class="pill c-amber" data-goto="meds">MEDS CHECK-OFF</button>
+          <button class="pill c-lilac" data-goto="bp" data-mod="bp">+ LOG PRESSURE</button>
+          <button class="pill c-blue" data-goto="weight" data-mod="weight">+ LOG WEIGHT</button>
+          <button class="pill c-amber" data-goto="meds" data-mod="meds">MEDS CHECK-OFF</button>
+          <button class="pill c-green" data-goto="devices" data-mod="devices">DEVICES</button>
         </div>
       </section>
 
@@ -126,6 +138,7 @@
           <button id="day-next" aria-label="Next day">▶</button>
         </div>
         <div class="checkoff" id="med-today"></div>
+        <ul class="due-list" id="med-due"></ul>
         <h3 class="list-title amber">MY MEDICATIONS · SETUP</h3>
         <div id="med-supply"></div>
         <button class="pill c-amber wide" id="btn-add-med">+ ADD MEDICATION</button>
@@ -140,20 +153,55 @@
             </label>
             <label>DOSAGE<input type="text" name="dose" maxlength="30" placeholder="e.g. 10 mg"></label>
           </div>
-          <label>PILLS PER DOSE<input type="number" inputmode="decimal" name="perDose" min="0.25" max="20" step="0.25" value="1" required></label>
-          <fieldset class="slots">
-            <legend>WHEN DO YOU TAKE IT?</legend>
-            <label><input type="checkbox" name="slot" value="AM"><span>AM</span></label>
-            <label><input type="checkbox" name="slot" value="PM"><span>PM</span></label>
-          </fieldset>
+          <div class="grid2">
+            <label>HOW OFTEN
+              <select name="freq">
+                <option value="am">AM</option>
+                <option value="pm">PM</option>
+                <option value="ampm">AM + PM</option>
+                <option value="daily">DAILY (ANY TIME)</option>
+                <option value="weekly">WEEKLY</option>
+                <option value="monthly">MONTHLY</option>
+              </select>
+            </label>
+            <label>PILLS PER DOSE<input type="number" inputmode="decimal" name="perDose" min="0.25" max="20" step="0.25" value="1" required></label>
+          </div>
           <div class="grid2">
             <label>PILLS ON HAND NOW<input type="number" inputmode="decimal" name="onHand" min="0" max="5000" step="0.25" required></label>
-            <label>LAST PURCHASED<input type="date" name="purchased"></label>
+            <label>REFILL AMOUNT<input type="number" inputmode="numeric" name="refillQty" min="1" max="5000" step="1" placeholder="e.g. 30"></label>
           </div>
+          <label>LAST PICKED UP<input type="date" name="purchased"></label>
           <label>NOTE<input type="text" name="note" maxlength="120" placeholder="optional (pharmacy, Rx #, with food...)"></label>
           <button class="pill c-amber wide" type="submit">SAVE</button>
           <button class="pill c-tan wide" type="button" id="med-cancel">CANCEL</button>
           <button class="pill c-red wide" type="button" id="med-delete" hidden>DELETE MEDICATION</button>
+        </form>
+      </section>
+
+      <!-- DEVICES -->
+      <section id="view-devices" class="view">
+        <h2 class="section-title">DEVICES</h2>
+        <p class="info small">For supplies you use one at a time until they expire, like sensors, infusion sets or lenses.</p>
+        <div id="dev-list"></div>
+        <button class="pill c-green wide" id="btn-add-dev">+ ADD DEVICE</button>
+
+        <form id="dev-form" class="entry dev-form" hidden>
+          <h3 class="list-title green" id="dev-form-title">NEW DEVICE</h3>
+          <input type="hidden" name="id">
+          <label>NAME<input type="text" name="name" maxlength="60" required placeholder="e.g. Glucose sensor"></label>
+          <div class="grid2">
+            <label>LASTS (DAYS)<input type="number" inputmode="decimal" name="lifeDays" min="0.25" max="400" step="0.25" required placeholder="e.g. 10"></label>
+            <label>SPARES ON HAND<input type="number" inputmode="numeric" name="spares" min="0" max="999" step="1" value="0" required></label>
+          </div>
+          <div class="grid2">
+            <label>REFILL AMOUNT<input type="number" inputmode="numeric" name="refillQty" min="1" max="999" step="1" placeholder="e.g. 3"></label>
+            <label>LAST PICKED UP<input type="date" name="purchased"></label>
+          </div>
+          <label>CURRENT ONE STARTED (BLANK IF NONE IN USE)<input type="datetime-local" name="started"></label>
+          <label>NOTE<input type="text" name="note" maxlength="120" placeholder="optional"></label>
+          <button class="pill c-green wide" type="submit">SAVE</button>
+          <button class="pill c-tan wide" type="button" id="dev-cancel">CANCEL</button>
+          <button class="pill c-red wide" type="button" id="dev-delete" hidden>DELETE DEVICE</button>
         </form>
       </section>
 
@@ -169,6 +217,19 @@
           <button class="pill c-tan wide" id="btn-csv">EXPORT CSV (SPREADSHEET)</button>
           <button class="pill c-lilac wide" id="btn-update">REFRESH APP (GET LATEST VERSION)</button>
         </div>
+        <h3 class="list-title">TRACKERS FOR THIS PROFILE</h3>
+        <div class="toggles" id="mod-toggles">
+          <label><input type="checkbox" value="bp"><span>BLOOD PRESSURE</span></label>
+          <label><input type="checkbox" value="weight"><span>WEIGHT</span></label>
+          <label><input type="checkbox" value="meds"><span>MEDICATIONS</span></label>
+          <label><input type="checkbox" value="devices"><span>DEVICES</span></label>
+        </div>
+        <p class="info small">Turning one off hides it; its data is kept and comes back if you turn it on again.</p>
+        <h3 class="list-title">PROFILE</h3>
+        <div class="stack">
+          <button class="pill c-lilac wide" id="btn-rename-profile">RENAME THIS PROFILE</button>
+          <button class="pill c-blue wide" id="btn-add-profile">+ ADD PROFILE</button>
+        </div>
         <h3 class="list-title">SETTINGS</h3>
         <div class="setting">
           <span>WEIGHT UNIT</span>
@@ -176,8 +237,9 @@
             <button data-unit="lb">LB</button><button data-unit="kg">KG</button>
           </div>
         </div>
-        <p class="info small">Data stays on this device only. Save a backup file to Files or iCloud Drive now and then; load it here to restore after clearing Safari data. Loading merges with what is already here (no duplicates).</p>
-        <button class="pill c-red wide" id="btn-wipe">ERASE ALL DATA</button>
+        <p class="info small">Data stays on this device only, and each profile has its own data and its own backup file. Save a backup to Files or iCloud Drive now and then; load it here to restore after clearing Safari data. Loading goes into the profile you are on and merges with what is already there (no duplicates).</p>
+        <button class="pill c-red wide" id="btn-wipe">ERASE THIS PROFILE'S DATA</button>
+        <button class="pill c-red wide" id="btn-del-profile">DELETE THIS PROFILE</button>
       </section>
     </main>
   </div>
