@@ -276,18 +276,36 @@ main {
   left: 50%;
   bottom: calc(env(safe-area-inset-bottom) + 80px);
   transform: translate(-50%, 20px);
-  background: var(--orange);
-  color: #000;
-  padding: 10px 22px;
+  background: #000;
+  color: var(--orange);
+  border: 3px solid var(--orange);
+  box-shadow: 0 0 0 4px #000, 0 6px 24px rgba(0,0,0,.9);
+  padding: 9px 22px;
   border-radius: 22px;
   font-weight: 600;
-  font-size: 16px;
+  font-size: 17px;
   opacity: 0;
   pointer-events: none;
   transition: opacity .2s, transform .2s;
   white-space: nowrap;
+  z-index: 20;
 }
 .toast.show { opacity: 1; transform: translate(-50%, 0); }
+/* profile switch: a big centred banner over a dimmed screen, so it can't blend in */
+.toast.big {
+  top: 50%;
+  bottom: auto;
+  transform: translate(-50%, -50%) scale(.92);
+  border: 4px solid var(--blue);
+  color: #fff;
+  font-size: 30px;
+  padding: 18px 34px;
+  border-radius: 34px;
+  text-align: center;
+  box-shadow: 0 0 0 100vmax rgba(0,0,0,.72);
+}
+.toast.big small { display: block; font-size: 14px; color: var(--blue); letter-spacing: .12em; }
+.toast.big.show { transform: translate(-50%, -50%) scale(1); }
 
 /* wider screens: keep it phone-shaped but roomier */
 @media (min-width: 600px) {
@@ -434,3 +452,17 @@ main {
 .dev-form[hidden] { display: none; }
 .readout .value#s-meds { font-size: 34px; gap: 4px 20px; }
 #s-meds small { font-size: 22px; }
+
+.toggles.amber input:checked + span { background: var(--amber); }
+.med-card .actions.four { flex-wrap: wrap; }
+.med-card .actions.four button { flex: 1 1 45%; }
+.dev-history { margin-top: 6px; font-size: 14px; color: var(--dim); }
+.dev-history summary { cursor: pointer; color: var(--green); font-size: 15px; padding: 4px 0; list-style: none; }
+.dev-history summary::-webkit-details-marker { display: none; }
+.dev-history summary::before { content: "▸ "; }
+.dev-history[open] summary::before { content: "▾ "; }
+.dev-history ul { list-style: none; margin: 0; padding: 0; }
+.dev-history li { padding: 5px 0; border-bottom: 1px solid #222; display: flex; justify-content: space-between; gap: 6px; }
+.dev-history li b { font-weight: 600; color: var(--peach); white-space: nowrap; }
+.dev-history li b.failed { color: var(--red); }
+.dev-lines .fail { color: var(--red); }

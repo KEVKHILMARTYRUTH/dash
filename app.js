@@ -87,12 +87,14 @@
   const fromUnit = v => unit() === "kg" ? v : v * KG_PER_LB;
   const fmtW = kg => toUnit(kg).toFixed(1);
 
-  function toast(msg) {
+  function toast(msg, big) {
     const t = $("#toast");
-    t.textContent = msg;
+    if (big) t.innerHTML = `<small>SWITCHED TO PROFILE</small>${esc(msg)}`;
+    else t.textContent = msg;
+    t.classList.toggle("big", !!big);
     t.classList.add("show");
     clearTimeout(toast._t);
-    toast._t = setTimeout(() => t.classList.remove("show"), 2200);
+    toast._t = setTimeout(() => t.classList.remove("show"), big ? 1600 : 2200);
   }
 
   // American Heart Association adult categories.
@@ -377,7 +379,10 @@
     db.weight.forEach(r => rows.push(["weight", r.at, "", "", "", fmtW(r.kg), unit(), r.note ?? ""]));
     const medName = id => { const m = db.meds.find(x => x.id === id); return m ? `${m.name}${m.dose ? " " + m.dose : ""}` : "?"; };
     db.doses.forEach(d => rows.push(["med-taken", d.takenAt || d.date, "", "", "", "", "", `${medName(d.medId)} (${d.slot}) x${d.qty}`]));
-    db.devices.forEach(dv => dv.uses.forEach(u => rows.push(["device-started", u.start, "", "", "", "", "", dv.name])));
+    db.devices.forEach(dv => dv.uses.forEach(u => {
+      rows.push(["device-started", u.start, "", "", "", "", "", dv.name]);
+      if (u.failedAt) rows.push(["device-failed", u.failedAt, "", "", "", "", "", `${dv.name} (lost ${fmtD1(useSummary(dv, u).lost)} days)`]);
+    }));
     rows.sort((a, b) => (a[1] < b[1] ? -1 : 1));
     const csv = rows.map(r => r.map(c => /[",\n]/.test(String(c)) ? `"${String(c).replace(/"/g, '""')}"` : c).join(",")).join("\n");
     deliverFile(`health-${fileTag()}-${today()}.csv`, csv, "text/csv");
@@ -562,6 +567,19 @@
     toast(`${m.name.toUpperCase()} TAKEN`);
   }
 
+  // Which of AM / PM show on Status. Until someone sets it, follow the meds they have.
+  function statusSlotOn(sl) {
+    const ss = db.settings.statusSlots;
+    if (ss && typeof ss[sl] === "boolean") return ss[sl];
+    return medsFor(sl).length > 0;
+  }
+  $("#slot-toggles").addEventListener("change", e => {
+    if (!["AM", "PM"].includes(e.target.value)) return;
+    const ss = db.settings.statusSlots = Object.assign({ AM: statusSlotOn("AM"), PM: statusSlotOn("PM") }, db.settings.statusSlots);
+    ss[e.target.value] = e.target.checked;
+    save();
+  });
+
   function boxSlots() {
     return db.meds.some(m => m.freq === "daily") ? ["AM", "PM", "D"] : ["AM", "PM"];
   }
@@ -623,15 +641,16 @@
     }).join("");
 
     // status readout: AM and PM are always shown, taken or not
+    $$("#slot-toggles input").forEach(c => (c.checked = statusSlotOn(c.value)));
     if (!db.meds.length) {
-      $("#s-meds").innerHTML = '<span class="slot-stat none">AM<small>–</small></span><span class="slot-stat none">PM<small>–</small></span>';
+      $("#s-meds").innerHTML = ["AM", "PM"].filter(statusSlotOn).map(sl => `<span class="slot-stat none">${sl}<small>–</small></span>`).join("") || '<span class="slot-stat none">--</span>';
       $("#s-meds-sub").textContent = "NO MEDICATIONS SET UP";
     } else {
-      $("#s-meds").innerHTML = boxSlots().map(sl => {
+      $("#s-meds").innerHTML = boxSlots().filter(sl => sl === "D" || statusSlotOn(sl)).map(sl => {
         const ms = medsFor(sl);
         const st = !ms.length ? "none" : slotDone(sl, today) ? "taken" : "open";
         return `<span class="slot-stat ${st}">${BOX_LABEL[sl]}<small>${st === "taken" ? "✓" : st === "open" ? "✗" : "–"}</small></span>`;
-      }).join("");
+      }).join("") || '<span class="slot-stat none">--</span>';
       const notes = [];
       const dueNow = db.meds.filter(m => isPeriodic(m) && !slotDose(m, medSlots(m)[0], today) && nextDue(m) <= today);
       if (dueNow.length) notes.push(`<b class="cat-elevated">DUE: ${dueNow.map(m => esc(m.name.toUpperCase())).join(", ")}</b>`);
@@ -786,7 +805,13 @@
     if (Array.isArray(data.devices)) {
       for (const r of data.devices) {
         if (!r || typeof r.name !== "string" || !r.id || !(r.lifeDays > 0)) continue;
-        const uses = Array.isArray(r.uses) ? r.uses.filter(u => u && !isNaN(new Date(u.start))).map(u => ({ id: String(u.id || uid()), start: new Date(u.start).toISOString() })) : [];
+        const okDate = v => typeof v === "string" && !isNaN(new Date(v));
+        const uses = Array.isArray(r.uses) ? r.uses.filter(u => u && okDate(u.start)).map(u => {
+          const c = { id: String(u.id || uid()), start: new Date(u.start).toISOString() };
+          if (okDate(u.failedAt)) c.failedAt = new Date(u.failedAt).toISOString();
+          if (okDate(u.endedAt)) c.endedAt = new Date(u.endedAt).toISOString();
+          return c;
+        }) : [];
         const mine = db.devices.find(x => x.id === String(r.id));
         if (!mine) {
           db.devices.push({
@@ -800,7 +825,12 @@
           continue;
         }
         const have = new Set(mine.uses.map(u => u.id));
-        uses.forEach(u => { if (!have.has(u.id)) { mine.uses.push(u); added++; } });
+        uses.forEach(u => {
+          if (!have.has(u.id)) { mine.uses.push(u); added++; return; }
+          const m = mine.uses.find(x => x.id === u.id);
+          if (u.failedAt && !m.failedAt) { m.failedAt = u.failedAt; added++; }
+          if (u.endedAt && !m.endedAt) m.endedAt = u.endedAt;
+        });
         mine.uses.sort((a, b) => new Date(a.start) - new Date(b.start));
       }
     }
@@ -809,7 +839,26 @@
 
   // ---------- devices (one in use at a time, each expires) ----------
   const currentUse = dv => dv.uses[dv.uses.length - 1] || null;
-  const expiresAt = dv => { const u = currentUse(dv); return u ? new Date(new Date(u.start).getTime() + dv.lifeDays * 86400000) : null; };
+  const activeUse = dv => { const u = currentUse(dv); return u && !u.failedAt ? u : null; };
+  const expiresAt = dv => { const u = activeUse(dv); return u ? new Date(new Date(u.start).getTime() + dv.lifeDays * 86400000) : null; };
+  const DAY = 86400000;
+  const fmtD1 = d => (Math.round(d * 10) / 10).toFixed(1).replace(/\.0$/, "");
+  // How a past or current use ended, and how many days of its life were lost.
+  function useSummary(dv, u) {
+    const start = new Date(u.start).getTime(), life = dv.lifeDays * DAY;
+    if (u.failedAt) {
+      const used = Math.max(0, new Date(u.failedAt) - start);
+      return { kind: "failed", used: used / DAY, lost: Math.max(0, life - used) / DAY };
+    }
+    if (u === currentUse(dv) && start + life > Date.now()) return { kind: "active", used: (Date.now() - start) / DAY, lost: 0 };
+    const end = u.endedAt ? Math.min(new Date(u.endedAt).getTime(), start + life) : start + life;
+    return { kind: end < start + life ? "replaced" : "expired", used: (end - start) / DAY, lost: 0 };
+  }
+  const failStats = dv => dv.uses.reduce((a, u) => {
+    const sm = useSummary(dv, u);
+    if (sm.kind === "failed") { a.count++; a.lost += sm.lost; }
+    return a;
+  }, { count: 0, lost: 0 });
   function fmtLeft(ms) {
     if (ms <= 0) return "EXPIRED";
     const h = Math.floor(ms / 3600000), d = Math.floor(h / 24);
@@ -817,6 +866,8 @@
   }
   const fmtDT = dt => dt.toLocaleDateString(undefined, { weekday: "short", month: "short", day: "numeric" }).toUpperCase() + " " + fmtTime(dt.toISOString());
   function devState(dv) {
+    const cu = currentUse(dv);
+    if (cu && cu.failedAt) return { cls: "low", text: "FAILED", pct: 0, failed: true };
     const exp = expiresAt(dv);
     if (!exp) return { cls: "", text: "NONE IN USE", pct: 0 };
     const ms = exp - Date.now();
@@ -827,7 +878,17 @@
   function renderDevices() {
     $("#dev-list").innerHTML = db.devices.map(dv => {
       const st = devState(dv);
-      const u = currentUse(dv);
+      const u = activeUse(dv);
+      const cu = currentUse(dv);
+      const fs = failStats(dv);
+      const hist = dv.uses.slice().reverse().map(x => {
+        const sm = useSummary(dv, x);
+        const label = sm.kind === "failed" ? `<b class="failed">FAILED AFTER ${fmtD1(sm.used)}D · LOST ${fmtD1(sm.lost)}D</b>`
+          : sm.kind === "active" ? `<b>IN USE · ${fmtD1(sm.used)}D SO FAR</b>`
+          : sm.kind === "replaced" ? `<b>REPLACED AFTER ${fmtD1(sm.used)}D</b>`
+          : `<b>EXPIRED · FULL ${fmtD1(sm.used)}D</b>`;
+        return `<li><span>${fmtDay(dayKey(new Date(x.start)))}</span>${label}</li>`;
+      }).join("");
       // spares last: what's left on the current one plus each spare's full life
       const coverEnd = st.exp ? new Date(Math.max(st.exp, Date.now()) + dv.spares * dv.lifeDays * 86400000) : null;
       return `<div class="med-card dev">
@@ -836,36 +897,43 @@
         <div class="row"><span>CURRENT ONE</span><b class="${st.cls}">${st.text}</b></div>
         ${u ? `<div class="row"><span>STARTED</span><b>${fmtDT(new Date(u.start))}</b></div>
         <div class="row"><span>EXPIRES</span><b class="${st.cls}">${fmtDT(st.exp)}</b></div>` : ""}
+        ${st.failed ? `<div class="row"><span>FAILED AT</span><b class="low">${fmtDT(new Date(cu.failedAt))}</b></div>` : ""}
         <div class="row"><span>SPARES</span><b class="${dv.spares === 0 ? "low" : dv.spares === 1 ? "soon" : ""}">${dv.spares}${dv.refillQty ? ` <small style="color:#8a7a6a">OF ${dv.refillQty}</small>` : ""}</b></div>
         ${coverEnd ? `<div class="row"><span>COVERED UNTIL</span><b>~${fmtDay(dayKey(coverEnd))}</b></div>` : ""}
         <div class="row"><span>LAST PICKED UP</span><b>${dv.purchased ? fmtDay(dv.purchased) : "--"}</b></div>
         <div class="row"><span>USED SO FAR</span><b>${dv.uses.length}</b></div>
+        <div class="row"><span>FAILURES · DAYS LOST</span><b class="${fs.count ? "low" : ""}">${fs.count} · ${fmtD1(fs.lost)}D</b></div>
         ${dv.note ? `<div class="row"><span>${esc(dv.note)}</span></div>` : ""}
-        <div class="actions"><button class="c-green" data-dev-start="${dv.id}">START NEW</button><button class="c-amber" data-dev-refill="${dv.id}">+ REFILL${dv.refillQty ? " (" + dv.refillQty + ")" : ""}</button><button class="c-tan" data-dev-edit="${dv.id}">EDIT</button></div>
+        <div class="actions four"><button class="c-green" data-dev-start="${dv.id}">START NEW</button>${u ? `<button class="c-red" data-dev-fail="${dv.id}">MARK FAILED</button>` : st.failed ? `<button class="c-tan" data-dev-unfail="${dv.id}">UNDO FAILED</button>` : ""}<button class="c-amber" data-dev-refill="${dv.id}">+ REFILL${dv.refillQty ? " (" + dv.refillQty + ")" : ""}</button><button class="c-tan" data-dev-edit="${dv.id}">EDIT</button></div>
+        ${hist ? `<details class="dev-history"><summary>LOG (${dv.uses.length})</summary><ul>${hist}</ul></details>` : ""}
       </div>`;
     }).join("") || '<p class="info small">NO DEVICES YET.</p>';
 
     $("#s-dev").innerHTML = db.devices.length ? db.devices.map(dv => {
       const st = devState(dv);
       return `<div><span>${esc(dv.name.toUpperCase())}</span><b class="${st.cls === "low" ? "cat-stage2" : st.cls === "soon" ? "cat-elevated" : ""}">${st.text}</b></div>
-        <div class="sub">${st.exp ? "EXPIRES " + fmtDT(st.exp) + " · " : ""}${dv.spares} SPARE${dv.spares === 1 ? "" : "S"}</div>`;
+        <div class="sub">${st.exp ? "EXPIRES " + fmtDT(st.exp) + " · " : st.failed ? "START A NEW ONE · " : ""}${dv.spares} SPARE${dv.spares === 1 ? "" : "S"}${failStats(dv).count ? ` · <span class="fail">${failStats(dv).count} FAILED, ${fmtD1(failStats(dv).lost)}D LOST</span>` : ""}</div>`;
     }).join("") : '<div class="sub">NO DEVICES SET UP</div>';
   }
 
   $("#view-devices").addEventListener("click", e => {
     const t = e.target.closest("button");
     if (!t) return;
-    const dv = db.devices.find(x => x.id === (t.dataset.devStart || t.dataset.devRefill || t.dataset.devEdit));
+    const dv = db.devices.find(x => x.id === (t.dataset.devStart || t.dataset.devRefill || t.dataset.devEdit || t.dataset.devFail || t.dataset.devUnfail));
     if (!dv) return;
-    if (t.dataset.devStart) {
+    if (t.dataset.devFail) markFailed(dv);
+    else if (t.dataset.devUnfail) {
+      const cu = currentUse(dv);
+      if (!cu || !confirm(`Undo the failure on the current ${dv.name}? It goes back to in use.`)) return;
+      delete cu.failedAt;
+      save();
+      toast("FAILURE UNDONE");
+    } else if (t.dataset.devStart) {
       const msg = dv.spares > 0
         ? `Start a new ${dv.name} now? Spares go from ${dv.spares} to ${dv.spares - 1}.`
         : `Start a new ${dv.name} now? You have no spares on record.`;
       if (!confirm(msg)) return;
-      dv.uses.push({ id: uid(), start: new Date().toISOString() });
-      dv.spares = Math.max(0, dv.spares - 1);
-      save();
-      toast(`NEW ${dv.name.toUpperCase()} STARTED`);
+      startNew(dv);
     } else if (t.dataset.devRefill) {
       const full = askRefillQty(dv, "pieces");
       if (!full) return;
@@ -876,6 +944,35 @@
       toast(`${dv.name.toUpperCase()} REFILLED · ${full} SPARES`);
     } else openDevForm(dv);
   });
+
+  function startNew(dv) {
+    const now = new Date().toISOString();
+    const prev = activeUse(dv);
+    if (prev && !prev.endedAt) prev.endedAt = now;  // swapped out before it expired
+    dv.uses.push({ id: uid(), start: now });
+    dv.spares = Math.max(0, dv.spares - 1);
+    save();
+    toast(`NEW ${dv.name.toUpperCase()} STARTED`);
+  }
+
+  // Failure: when it stopped working, so the days it should still have lasted count as lost.
+  function markFailed(dv) {
+    const u = activeUse(dv);
+    if (!u) return;
+    const nowStr = localInputValue().replace("T", " ");
+    const ans = prompt(`When did the ${dv.name} fail? Keep this for right now, or type an earlier date and time (YYYY-MM-DD HH:MM).`, nowStr);
+    if (ans === null) return;
+    const when = new Date(ans.trim().replace(" ", "T"));
+    if (isNaN(when) || when < new Date(u.start) || when > new Date(Date.now() + 60000)) {
+      toast("THAT TIME DOESN'T FIT THIS ONE");
+      return;
+    }
+    u.failedAt = when.toISOString();
+    const sm = useSummary(dv, u);
+    save();
+    toast(`FAILED AFTER ${fmtD1(sm.used)}D · ${fmtD1(sm.lost)}D LOST`);
+    if (confirm(`Start a new ${dv.name} now?${dv.spares > 0 ? ` Spares go from ${dv.spares} to ${dv.spares - 1}.` : ""}`)) startNew(dv);
+  }
 
   const devForm = $("#dev-form");
   function openDevForm(dv) {
@@ -892,7 +989,7 @@
       devForm.spares.value = dv.spares;
       devForm.refillQty.value = dv.refillQty || "";
       devForm.purchased.value = dv.purchased || "";
-      const u = currentUse(dv);
+      const u = activeUse(dv);
       devForm.started.value = u ? localInputValue(new Date(u.start)) : "";
       devForm.note.value = dv.note || "";
     } else {
@@ -928,7 +1025,7 @@
     }
     if (started) {
       const iso = new Date(started).toISOString();
-      const u = currentUse(dv);
+      const u = activeUse(dv);
       if (u) u.start = iso; else dv.uses.push({ id: uid(), start: iso });
     }
     closeDevForm();
@@ -977,7 +1074,7 @@
     medDay = dayKey();
     closeMedForm(); closeDevForm();
     render();
-    toast(`PROFILE: ${activeProfile().name.toUpperCase()}`);
+    toast(activeProfile().name.toUpperCase(), true);
   }
   function addProfile() {
     const name = (prompt("Name for the new profile?", "") || "").trim().slice(0, 24);
