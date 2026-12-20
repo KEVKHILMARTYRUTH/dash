@@ -331,7 +331,7 @@
     db.bp.forEach(r => rows.push(["bp", r.at, r.sys, r.dia, r.pulse ?? "", "", "", r.note ?? ""]));
     db.weight.forEach(r => rows.push(["weight", r.at, "", "", "", fmtW(r.kg), unit(), r.note ?? ""]));
     const medName = id => { const m = db.meds.find(x => x.id === id); return m ? `${m.name}${m.dose ? " " + m.dose : ""}` : "?"; };
-    db.doses.forEach(d => rows.push(["med-taken", d.takenAt || d.date, "", "", "", "", "", `${medName(d.medId)} (${SLOT_LABEL[d.slot] || d.slot}) x${d.qty}`]));
+    db.doses.forEach(d => rows.push(["med-taken", d.takenAt || d.date, "", "", "", "", "", `${medName(d.medId)} (${d.slot}) x${d.qty}`]));
     rows.sort((a, b) => (a[1] < b[1] ? -1 : 1));
     const csv = rows.map(r => r.map(c => /[",\n]/.test(String(c)) ? `"${String(c).replace(/"/g, '""')}"` : c).join(",")).join("\n");
     deliverFile(`health-${today()}.csv`, csv, "text/csv");
@@ -396,8 +396,13 @@
 
 
   // ---------- medications ----------
-  const SLOTS = ["AM", "NOON", "PM", "BED", "PRN"];
-  const SLOT_LABEL = { AM: "AM", NOON: "MIDDAY", PM: "PM", BED: "BEDTIME", PRN: "AS NEEDED" };
+  const SLOTS = ["AM", "PM"];
+  const SLOT_LABEL = { AM: "AM", PM: "PM" };
+  // Older data could use midday / bedtime / as-needed; fold them into AM and PM.
+  const OLD_SLOT = { NOON: "AM", BED: "PM" };
+  const DOSE_SLOTS = ["AM", "PM", "NOON", "BED", "PRN"];
+  const normSlots = list => [...new Set((Array.isArray(list) ? list : []).map(x => OLD_SLOT[x] || x).filter(x => SLOTS.includes(x)))];
+  db.meds.forEach(m => (m.slots = normSlots(m.slots)));
   const dayKey = (d = new Date()) => `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
   const keyToDate = k => { const [y, m, d] = k.split("-").map(Number); return new Date(y, m - 1, d); };
   const addDays = (k, n) => { const d = keyToDate(k); d.setDate(d.getDate() + n); return dayKey(d); };
@@ -406,7 +411,7 @@
   const num = n => (Math.round(n * 100) / 100).toString();
   let medDay = dayKey();
 
-  const medSlots = m => SLOTS.slice(0, 4).filter(s => (m.slots || []).includes(s));
+  const medSlots = m => SLOTS.filter(s => (m.slots || []).includes(s));
   const dailyUse = m => medSlots(m).length * m.perDose;
   const dosesFor = (medId, day) => db.doses.filter(d => d.medId === medId && (!day || d.date === day));
 
@@ -421,7 +426,7 @@
     const use = dailyUse(m);
     if (!use) return null;
     const today = dayKey();
-    const takenToday = dosesFor(m.id, today).filter(d => d.slot !== "PRN").length;
+    const takenToday = dosesFor(m.id, today).filter(d => SLOTS.includes(d.slot)).length;
     const dueToday = Math.max(0, medSlots(m).length - takenToday) * m.perDose;
     let left = pillsLeft(m) - dueToday;
     if (left < 0) return { day: today, days: 0 };
@@ -430,28 +435,31 @@
   }
   const lastPurchased = m => (m.refills || []).reduce((a, r) => (!a || r.date > a ? r.date : a), m.purchased || "");
 
-  function toggleDose(medId, slot) {
-    const m = db.meds.find(x => x.id === medId);
-    if (!m) return;
-    if (slot === "PRN") {
-      db.doses.push({ id: uid(), medId, date: medDay, slot, qty: m.perDose, ...(medDay === dayKey() ? { takenAt: new Date().toISOString() } : {}) });
+  const medsFor = slot => db.meds.filter(m => medSlots(m).includes(slot));
+  const slotDose = (m, slot, day) => db.doses.find(d => d.medId === m.id && d.date === day && d.slot === slot);
+  const slotDone = (slot, day) => { const ms = medsFor(slot); return ms.length > 0 && ms.every(m => slotDose(m, slot, day)); };
+
+  // One tap marks every pill scheduled for that slot as taken (or un-marks them all).
+  function toggleSlot(slot) {
+    const ms = medsFor(slot);
+    if (!ms.length) return;
+    if (slotDone(slot, medDay)) {
+      db.doses = db.doses.filter(d => !(d.date === medDay && d.slot === slot && ms.some(m => m.id === d.medId)));
       save();
-      toast(`${m.name.toUpperCase()} LOGGED`);
+      toast(`${slot} PILLS UNMARKED`);
       return;
     }
-    const existing = db.doses.find(d => d.medId === medId && d.date === medDay && d.slot === slot);
-    if (existing) {
-      db.doses = db.doses.filter(d => d !== existing);
-      save();
-      toast("UNMARKED · SUPPLY ADJUSTED");
-    } else {
-      if (pillsLeft(m) < m.perDose && !confirm(`Supply shows ${num(pillsLeft(m))} left. Mark as taken anyway?`)) return;
-      const d = { id: uid(), medId, date: medDay, slot, qty: m.perDose };
-      if (medDay === dayKey()) d.takenAt = new Date().toISOString();  // past days: no clock time, just "taken"
+    const short = ms.filter(m => !slotDose(m, slot, medDay) && pillsLeft(m) < m.perDose);
+    if (short.length && !confirm(`Supply shows none left for ${short.map(m => m.name).join(", ")}. Mark ${slot} pills as taken anyway?`)) return;
+    const at = medDay === dayKey() ? new Date().toISOString() : null;  // past days: no clock time
+    ms.forEach(m => {
+      if (slotDose(m, slot, medDay)) return;
+      const d = { id: uid(), medId: m.id, date: medDay, slot, qty: m.perDose };
+      if (at) d.takenAt = at;
       db.doses.push(d);
-      save();
-      toast(`${m.name.toUpperCase()} ${SLOT_LABEL[slot]} TAKEN`);
-    }
+    });
+    save();
+    toast(`${slot} PILLS TAKEN`);
   }
 
   function renderMeds() {
@@ -459,26 +467,24 @@
     $("#day-label").textContent = medDay === today ? "TODAY · " + fmtDay(medDay) : fmtDay(medDay);
     $("#day-next").disabled = medDay >= today;
 
-    // check-off list for the selected day, grouped AM → bedtime
-    const rows = [];
-    for (const slot of SLOTS.slice(0, 4)) {
-      for (const m of db.meds) {
-        if (!medSlots(m).includes(slot)) continue;
-        const d = db.doses.find(x => x.medId === m.id && x.date === medDay && x.slot === slot);
-        const missed = !d && medDay < today && (!m.created || medDay >= dayKey(new Date(m.created)));
-        rows.push(`<li><div><div class="med-name">${esc(m.name)} ${m.dose ? `<small>${esc(m.dose)}</small>` : ""}</div>
-          <div class="med-meta">${SLOT_LABEL[slot]} · ${num(m.perDose)} PILL${m.perDose === 1 ? "" : "S"}${d ? ` · TAKEN${d.takenAt ? " " + fmtTime(d.takenAt) : ""}` : missed ? " · MISSED" : ""}</div></div>
-          <button class="take ${d ? "done" : missed ? "missed" : ""}" data-med="${m.id}" data-slot="${slot}">${d ? "✓ " + SLOT_LABEL[slot] : SLOT_LABEL[slot]}</button></li>`);
-      }
+    // check-off: one box for all AM pills, one for all PM pills
+    if (!db.meds.length) {
+      $("#med-today").innerHTML = '<span class="empty-row">NO MEDICATIONS YET. ADD THEM BELOW, THEN CHECK OFF AM AND PM HERE.</span>';
+    } else {
+      $("#med-today").innerHTML = SLOTS.map(slot => {
+        const ms = medsFor(slot);
+        const done = slotDone(slot, medDay);
+        const missed = !done && ms.length && medDay < today &&
+          ms.some(m => !m.created || medDay >= dayKey(new Date(m.created)));
+        const pills = ms.reduce((a, m) => a + m.perDose, 0);
+        const first = done && ms.map(m => slotDose(m, slot, medDay)).find(d => d.takenAt);
+        const meta = !ms.length ? "NONE SCHEDULED"
+          : done ? `TAKEN${first ? " " + fmtTime(first.takenAt) : ""}`
+          : missed ? "MISSED" : `${num(pills)} PILL${pills === 1 ? "" : "S"} · ${ms.length} MED${ms.length === 1 ? "" : "S"}`;
+        return `<button class="slot-box ${done ? "done" : missed ? "missed" : ""}" data-slot-box="${slot}" ${ms.length ? "" : "disabled"}>
+          <span class="box">${done ? "✓" : ""}</span><span class="slot-name">${slot} PILLS</span><span class="slot-meta">${meta}</span></button>`;
+      }).join("");
     }
-    for (const m of db.meds.filter(m => !medSlots(m).length)) {
-      const n = dosesFor(m.id, medDay).length;
-      rows.push(`<li><div><div class="med-name">${esc(m.name)} ${m.dose ? `<small>${esc(m.dose)}</small>` : ""}</div>
-        <div class="med-meta">AS NEEDED${n ? ` · ${n} TODAY ${dosesFor(m.id, medDay).slice(-1)[0].takenAt ? `(LAST ${fmtTime(dosesFor(m.id, medDay).slice(-1)[0].takenAt)})` : ""}` : ""}</div></div>
-        <button class="take" data-med="${m.id}" data-slot="PRN">+ TOOK</button></li>`);
-    }
-    $("#med-today").innerHTML = rows.join("") ||
-      '<li><span class="empty-row">NO MEDICATIONS YET. ADD ONE BELOW.</span></li>';
 
     // supply cards
     $("#med-supply").innerHTML = db.meds.map(m => {
@@ -487,7 +493,7 @@
       return `<div class="med-card ${m.kind}">
         <div class="head"><span class="name">${esc(m.name)}</span><span class="badge ${m.kind}">${m.kind === "rx" ? "RX" : "OTC"}</span></div>
         <div class="row"><span>DOSAGE</span><b>${esc(m.dose || "--")} · ${num(m.perDose)} PILL${m.perDose === 1 ? "" : "S"}</b></div>
-        <div class="row"><span>SCHEDULE</span><b>${medSlots(m).map(s => SLOT_LABEL[s]).join(" + ") || "AS NEEDED"}</b></div>
+        <div class="row"><span>SCHEDULE</span><b>${medSlots(m).join(" + ") || "NOT SCHEDULED"}</b></div>
         <div class="row"><span>PILLS LEFT</span><b class="${cls}">${num(left)}</b></div>
         <div class="row"><span>RUNS OUT</span><b class="${cls}">${ro ? `~${fmtDay(ro.day)} (${ro.days}D)` : "--"}</b></div>
         <div class="row"><span>LAST PURCHASED</span><b>${lp ? fmtDay(lp) : "--"}</b></div>
@@ -497,14 +503,12 @@
     }).join("");
 
     // status readout
-    const sched = db.meds.filter(m => medSlots(m).length);
     if (!db.meds.length) {
       $("#s-meds").textContent = "--";
       $("#s-meds-sub").textContent = "NONE SET UP";
     } else {
-      const due = sched.reduce((a, m) => a + medSlots(m).length, 0);
-      const done = db.doses.filter(d => d.date === today && d.slot !== "PRN" && sched.some(m => m.id === d.medId)).length;
-      $("#s-meds").innerHTML = `${done}/${due}<small>DOSES TODAY</small>`;
+      $("#s-meds").innerHTML = SLOTS.filter(sl => medsFor(sl).length)
+        .map(sl => `${sl}<small>${slotDone(sl, today) ? "✓" : "—"}</small>`).join(" ") || "--";
       const low = db.meds.map(m => [m, runOut(m)]).filter(([, r]) => r && r.days <= 7);
       $("#s-meds-sub").innerHTML = low.length
         ? `<b class="cat-stage2">LOW: ${low.map(([m, r]) => `${esc(m.name.toUpperCase())} (${r.days}D)`).join(", ")}</b>`
@@ -518,7 +522,7 @@
   $("#view-meds").addEventListener("click", e => {
     const t = e.target.closest("button");
     if (!t) return;
-    if (t.dataset.med) toggleDose(t.dataset.med, t.dataset.slot);
+    if (t.dataset.slotBox) toggleSlot(t.dataset.slotBox);
     else if (t.dataset.refill) refill(t.dataset.refill);
     else if (t.dataset.edit) openMedForm(db.meds.find(m => m.id === t.dataset.edit));
   });
@@ -572,9 +576,10 @@
       kind: f.get("kind") === "otc" ? "otc" : "rx",
       dose: f.get("dose").trim(),
       perDose: parseFloat(f.get("perDose")) || 1,
-      slots: f.getAll("slot").filter(s => SLOTS.includes(s)),
+      slots: normSlots(f.getAll("slot")),
       note: f.get("note").trim(),
     };
+    if (!fields.slots.length) { toast("PICK AM, PM OR BOTH"); return; }
     const onHand = parseFloat(f.get("onHand")) || 0;
     const purchased = f.get("purchased") || "";
     let m = db.meds.find(x => x.id === f.get("id"));
@@ -611,7 +616,7 @@
         const clean = {
           id: String(r.id), name: r.name.slice(0, 60), kind: r.kind === "otc" ? "otc" : "rx",
           dose: String(r.dose || "").slice(0, 30), perDose: Number.isFinite(r.perDose) && r.perDose > 0 ? r.perDose : 1,
-          slots: Array.isArray(r.slots) ? r.slots.filter(s => SLOTS.includes(s)) : [],
+          slots: normSlots(r.slots),
           startCount: r.startCount, purchased: typeof r.purchased === "string" ? r.purchased : "",
           note: String(r.note || "").slice(0, 120), created: r.created,
           refills: Array.isArray(r.refills) ? r.refills.filter(x => x && Number.isFinite(x.qty) && typeof x.date === "string").map(x => ({ id: x.id || uid(), date: x.date, qty: x.qty })) : [],
@@ -626,7 +631,7 @@
       const ids = new Set(db.doses.map(d => d.id));
       const sigs = new Set(db.doses.filter(d => d.slot !== "PRN").map(d => `${d.medId}|${d.date}|${d.slot}`));
       for (const d of data.doses) {
-        if (!d || !d.id || !d.medId || !/^\d{4}-\d\d-\d\d$/.test(d.date) || !SLOTS.includes(d.slot) || !Number.isFinite(d.qty)) continue;
+        if (!d || !d.id || !d.medId || !/^\d{4}-\d\d-\d\d$/.test(d.date) || !DOSE_SLOTS.includes(d.slot) || !Number.isFinite(d.qty)) continue;
         const sig = `${d.medId}|${d.date}|${d.slot}`;
         if (ids.has(d.id) || (d.slot !== "PRN" && sigs.has(sig))) continue;
         if (!db.meds.some(m => m.id === d.medId)) continue;
@@ -636,6 +641,18 @@
     }
     return added;
   }
+
+  // ---------- refresh (pull the newest version of the site) ----------
+  async function refreshApp() {
+    $("#btn-refresh").classList.add("spin");
+    toast("CHECKING FOR UPDATES…");
+    const files = ["./", "index.html", "style.css", "app.js", "manifest.webmanifest"];
+    // cache: "reload" skips the browser's copy and stores the fresh one, so the reload below uses it.
+    await Promise.all(files.map(f => fetch(f, { cache: "reload" }).catch(() => null)));
+    location.reload();
+  }
+  $("#btn-refresh").addEventListener("click", refreshApp);
+  $("#btn-update").addEventListener("click", refreshApp);
 
   // ---------- footer stamp ----------
   function stamp() {

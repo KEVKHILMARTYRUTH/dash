@@ -26,7 +26,7 @@
     <div class="top-bar">
       <div class="bar-seg c-peach"></div>
       <h1 class="title">HEALTH&nbsp;LOG</h1>
-      <div class="bar-seg c-lilac short"></div>
+      <button class="bar-seg c-lilac short refresh" id="btn-refresh" aria-label="Refresh to get the latest version">↻</button>
     </div>
   </header>
 
@@ -125,8 +125,8 @@
           <span id="day-label">TODAY</span>
           <button id="day-next" aria-label="Next day">▶</button>
         </div>
-        <ul class="checkoff" id="med-today"></ul>
-        <h3 class="list-title amber">SUPPLY</h3>
+        <div class="checkoff" id="med-today"></div>
+        <h3 class="list-title amber">MY MEDICATIONS · SETUP</h3>
         <div id="med-supply"></div>
         <button class="pill c-amber wide" id="btn-add-med">+ ADD MEDICATION</button>
 
@@ -142,11 +142,9 @@
           </div>
           <label>PILLS PER DOSE<input type="number" inputmode="decimal" name="perDose" min="0.25" max="20" step="0.25" value="1" required></label>
           <fieldset class="slots">
-            <legend>WHEN (LEAVE ALL OFF FOR "AS NEEDED")</legend>
+            <legend>WHEN DO YOU TAKE IT?</legend>
             <label><input type="checkbox" name="slot" value="AM"><span>AM</span></label>
-            <label><input type="checkbox" name="slot" value="NOON"><span>MIDDAY</span></label>
             <label><input type="checkbox" name="slot" value="PM"><span>PM</span></label>
-            <label><input type="checkbox" name="slot" value="BED"><span>BEDTIME</span></label>
           </fieldset>
           <div class="grid2">
             <label>PILLS ON HAND NOW<input type="number" inputmode="decimal" name="onHand" min="0" max="5000" step="0.25" required></label>
@@ -169,6 +167,7 @@
             <input type="file" id="file-import" accept=".json,application/json">
           </label>
           <button class="pill c-tan wide" id="btn-csv">EXPORT CSV (SPREADSHEET)</button>
+          <button class="pill c-lilac wide" id="btn-update">REFRESH APP (GET LATEST VERSION)</button>
         </div>
         <h3 class="list-title">SETTINGS</h3>
         <div class="setting">
