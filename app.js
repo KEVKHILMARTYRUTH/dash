@@ -592,24 +592,53 @@
   const medSlots = m => TIMES[m.times].slots;
   const isPeriodic = m => m.repeat !== "daily";
   // Is this med due on that day? Weekly: every 7 days from the start. Monthly: same day of the month (or the month's last day).
-  function isDueOn(m, day) {
-    if (day < m.startDate) return false;
-    if (m.repeat === "weekly") return daysBetween(m.startDate, day) % 7 === 0;
+  // weekly / monthly meds can run several days in a row each time (e.g. 7 days, once a month)
+  const spanOf = m => m.repeat === "weekly" ? Math.min(7, Math.max(1, m.spanDays || 1))
+    : m.repeat === "monthly" ? Math.min(28, Math.max(1, m.spanDays || 1)) : 1;
+  // the most recent day this med's run started, on or before `day` (null before the start date)
+  function cycleStart(m, day) {
+    if (day < m.startDate) return null;
+    if (m.repeat === "weekly") return addDays(day, -(daysBetween(m.startDate, day) % 7));
     if (m.repeat === "monthly") {
       const sd = +m.startDate.slice(8), d = keyToDate(day);
-      const last = new Date(d.getFullYear(), d.getMonth() + 1, 0).getDate();
-      return d.getDate() === Math.min(sd, last);
+      const anchor = (y, mo) => new Date(y, mo, Math.min(sd, new Date(y, mo + 1, 0).getDate()));
+      let a = anchor(d.getFullYear(), d.getMonth());
+      if (a > d) a = anchor(d.getFullYear(), d.getMonth() - 1);
+      const k = dayKey(a);
+      return k < m.startDate ? m.startDate : k;
     }
-    return true;
+    return day;
+  }
+  function spanDayOf(m, day) {
+    const cs = cycleStart(m, day);
+    return cs == null ? 0 : daysBetween(cs, day) + 1;
+  }
+  function isDueOn(m, day) {
+    if (day < m.startDate) return false;
+    if (!isPeriodic(m)) return true;
+    return spanDayOf(m, day) <= spanOf(m);
   }
   function nextDueFrom(m, day) {
-    for (let i = 0, k = day < m.startDate ? m.startDate : day; i < 40; i++, k = addDays(k, 1)) if (isDueOn(m, k)) return k;
+    for (let i = 0, k = day < m.startDate ? m.startDate : day; i < 70; i++, k = addDays(k, 1)) if (isDueOn(m, k)) return k;
     return null;
+  }
+  function syncSpan() {
+    const rep = medForm.repeat.value, row = $("#span-row");
+    row.hidden = rep === "daily";
+    const max = rep === "weekly" ? 7 : 28;
+    medForm.spanDays.max = max;
+    if (+medForm.spanDays.value > max) medForm.spanDays.value = max;
+    const n = Math.max(1, parseInt(medForm.spanDays.value, 10) || 1);
+    $("#span-hint").textContent = n === 1
+      ? `ONE DAY ${rep === "weekly" ? "EACH WEEK" : "EACH MONTH"}, FROM THE START DATE`
+      : `${n} DAYS IN A ROW ${rep === "weekly" ? "EACH WEEK" : "EACH MONTH"}, STARTING ON THE START DATE`;
   }
   function scheduleLabel(m) {
     const t = TIMES[m.times].label, sd = keyToDate(m.startDate);
     const r = m.repeat === "weekly" ? `WEEKLY ON ${sd.toLocaleDateString(undefined, { weekday: "short" }).toUpperCase()}`
       : m.repeat === "monthly" ? `MONTHLY ON DAY ${sd.getDate()}` : "DAILY";
+    const span = spanOf(m);
+    if (span > 1) return `${m.times === "any" ? "" : t + " · "}${span} DAYS, ${r}`;
     return `${m.times === "any" ? "" : t + " · "}${r}`;
   }
   const dosesFor = (medId, day) => db.doses.filter(d => d.medId === medId && (!day || d.date === day));
@@ -724,7 +753,10 @@
     // weekly / monthly meds: when they're next due (they join the boxes above on their due days)
     $("#med-due").innerHTML = db.meds.filter(isPeriodic).map(m => {
       const nd = nextDueFrom(m, medDay);
-      const meta = nd === medDay ? `<span class="due">DUE ${medDay === dayKey() ? "TODAY" : "THIS DAY"}</span>` : `NEXT DUE ${nd ? fmtDay(nd) : "--"}`;
+      const sp = spanOf(m), sday = spanDayOf(m, medDay);
+      const meta = nd === medDay
+        ? `<span class="due">DUE ${medDay === dayKey() ? "TODAY" : "THIS DAY"}${sp > 1 ? ` · DAY ${sday} OF ${sp}` : ""}</span>`
+        : `NEXT ${sp > 1 ? "RUN STARTS" : "DUE"} ${nd ? fmtDay(nd) : "--"}`;
       return `<li><div><div class="med-name fit">${esc(m.name)} ${m.dose ? `<small>${esc(m.dose)}</small>` : ""}</div>
         <div class="med-meta">${scheduleLabel(m)} · ${meta}</div></div></li>`;
     }).join("");
@@ -815,6 +847,7 @@
       medForm.times.value = m.times;
       medForm.repeat.value = m.repeat;
       medForm.startDate.value = m.startDate;
+      medForm.spanDays.value = m.spanDays || 1;
       medForm.form.value = formOf(m);
       medForm.perDose.value = m.perDose;
       medForm.onHand.value = num(pillsLeft(m));
@@ -824,12 +857,16 @@
     } else {
       medForm.purchased.value = dayKey();
       medForm.startDate.value = dayKey();
+      medForm.spanDays.value = 1;
     }
     syncFormUnits();
+    syncSpan();
     medForm.scrollIntoView({ behavior: "smooth", block: "start" });
   }
   const syncFormUnits = () => $$(".u-per", medForm).forEach(e => (e.textContent = FORMS[medForm.form.value][1]));
   medForm.form.addEventListener("change", syncFormUnits);
+  medForm.repeat.addEventListener("change", syncSpan);
+  medForm.spanDays.addEventListener("input", syncSpan);
 
   function closeMedForm() {
     medForm.hidden = true;
@@ -848,6 +885,7 @@
       times: TIMES[f.get("times")] ? f.get("times") : "am",
       repeat: REPEATS[f.get("repeat")] ? f.get("repeat") : "daily",
       startDate: f.get("startDate") || dayKey(),
+      spanDays: f.get("repeat") === "daily" ? 1 : Math.min(f.get("repeat") === "weekly" ? 7 : 28, Math.max(1, parseInt(f.get("spanDays"), 10) || 1)),
       form: FORMS[f.get("form")] ? f.get("form") : "pill",
       perDose: parseFloat(f.get("perDose")) || 1,
       refillQty: parseFloat(f.get("refillQty")) || 0,
@@ -894,7 +932,8 @@
           id: String(r.id), name: r.name.slice(0, 60), kind: r.kind === "otc" ? "otc" : "rx",
           dose: String(r.dose || "").slice(0, 30), perDose: Number.isFinite(r.perDose) && r.perDose > 0 ? r.perDose : 1,
           freq: r.freq, slots: r.slots, times: r.times, repeat: r.repeat,
-          startDate: typeof r.startDate === "string" ? r.startDate : undefined, form: FORMS[r.form] ? r.form : "pill",
+          startDate: typeof r.startDate === "string" ? r.startDate : undefined,
+          spanDays: Math.min(28, Math.max(1, parseInt(r.spanDays, 10) || 1)), form: FORMS[r.form] ? r.form : "pill",
           refillQty: Number.isFinite(r.refillQty) && r.refillQty > 0 ? r.refillQty : 0,
           startCount: r.startCount, purchased: typeof r.purchased === "string" ? r.purchased : "",
           note: String(r.note || "").slice(0, 120), created: r.created,

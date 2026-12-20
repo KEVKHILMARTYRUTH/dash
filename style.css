@@ -520,3 +520,6 @@ input, select, textarea { max-width: 100%; }
 .profiles { flex-wrap: wrap; overflow-x: visible; row-gap: 6px; }
 .profiles button { flex: 0 1 auto; max-width: 100%; white-space: nowrap; overflow: hidden; }
 .profiles button .fit { display: block; }
+
+#span-row[hidden] { display: none; }
+#span-row .hint { align-self: end; font-size: 13px; color: var(--dim); padding-bottom: 8px; }
