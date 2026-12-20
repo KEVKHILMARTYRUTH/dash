@@ -29,6 +29,7 @@ button, input { font-family: inherit; letter-spacing: inherit; }
 .c-lilac  { background: var(--lilac); }
 .c-blue   { background: var(--blue); }
 .c-tan    { background: var(--tan); }
+.c-gray   { background: #8a8a8a; }
 .c-red    { background: var(--red); }
 .c-amber  { background: var(--amber); }
 .c-green  { background: var(--green); }
@@ -523,3 +524,16 @@ input, select, textarea { max-width: 100%; }
 
 #span-row[hidden] { display: none; }
 #span-row .hint { align-self: end; font-size: 13px; color: var(--dim); padding-bottom: 8px; }
+
+/* retired meds and devices: kept with all their data, out of the main view */
+.retired-wrap { margin-top: 18px; border-top: 4px solid #444; padding-top: 6px; }
+.retired-wrap[hidden] { display: none; }
+.retired-wrap > summary { cursor: pointer; color: var(--dim); font-size: 18px; padding: 6px 0; list-style: none; }
+.retired-wrap > summary::-webkit-details-marker { display: none; }
+.retired-wrap > summary::before { content: "▸ "; }
+.retired-wrap[open] > summary::before { content: "▾ "; }
+.med-card.retired { border-color: #555; opacity: .85; }
+.med-card.retired .name { color: var(--dim); }
+.badge.retired { background: #555; color: #000; }
+.med-log summary { color: var(--amber); }
+.dev-history li b { white-space: normal; text-align: right; }

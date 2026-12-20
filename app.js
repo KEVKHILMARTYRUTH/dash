@@ -613,8 +613,12 @@
     const cs = cycleStart(m, day);
     return cs == null ? 0 : daysBetween(cs, day) + 1;
   }
+  const liveMeds = () => db.meds.filter(m => !m.retired);
+  const liveDevs = () => db.devices.filter(d => !d.retired);
   function isDueOn(m, day) {
     if (day < m.startDate) return false;
+    if (m.retired && day >= m.retired) return false;
+    if (m.paused && m.paused.some(p => day >= p.from && day < p.to)) return false;
     if (!isPeriodic(m)) return true;
     return spanDayOf(m, day) <= spanOf(m);
   }
@@ -677,7 +681,7 @@
 
   // Meds in a check-off box on a given day: right time of day and due that day.
   const medsFor = (slot, day) => db.meds.filter(m => medSlots(m).includes(slot) && isDueOn(m, day));
-  const hasSlot = slot => db.meds.some(m => medSlots(m).includes(slot));
+  const hasSlot = slot => liveMeds().some(m => medSlots(m).includes(slot));
   function slotDose(m, slot, day) { return db.doses.find(d => d.medId === m.id && d.date === day && d.slot === slot); }
   const slotDone = (slot, day) => { const ms = medsFor(slot, day); return ms.length > 0 && ms.every(m => slotDose(m, slot, day)); };
 
@@ -732,7 +736,7 @@
     const box = $("#med-today");
     box.classList.toggle("three", slots.length === 3);
     box.classList.toggle("one", slots.length === 1);
-    if (!db.meds.length) {
+    if (!liveMeds().length) {
       box.innerHTML = '<span class="empty-row">NO MEDICATIONS YET. ADD THEM BELOW, THEN CHECK THEM OFF HERE.</span>';
     } else if (!slots.length) {
       box.innerHTML = '<span class="empty-row">NOTHING DUE THIS DAY.</span>';
@@ -751,7 +755,7 @@
     }
 
     // weekly / monthly meds: when they're next due (they join the boxes above on their due days)
-    $("#med-due").innerHTML = db.meds.filter(isPeriodic).map(m => {
+    $("#med-due").innerHTML = liveMeds().filter(isPeriodic).map(m => {
       const nd = nextDueFrom(m, medDay);
       const sp = spanOf(m), sday = spanDayOf(m, medDay);
       const meta = nd === medDay
@@ -762,7 +766,7 @@
     }).join("");
 
     // setup cards
-    $("#med-supply").innerHTML = db.meds.map(m => {
+    $("#med-supply").innerHTML = liveMeds().map(m => {
       const left = pillsLeft(m), ro = runOut(m), lp = lastPurchased(m);
       const cls = ro.days <= 7 ? "low" : ro.days <= 14 ? "soon" : "";
       return `<div class="med-card ${m.kind}">
@@ -774,13 +778,28 @@
         <div class="row"><span>RUNS OUT</span><b class="${cls}">~${fmtDay(ro.day)} (${ro.days}D)</b></div>
         <div class="row"><span>LAST PICKED UP</span><b>${lp ? fmtDay(lp) : "--"}</b></div>
         ${m.note ? `<div class="row"><span>${esc(m.note)}</span></div>` : ""}
-        <div class="actions"><button class="c-amber" data-refill="${m.id}">+ REFILL${m.refillQty ? " (+" + num(m.refillQty) + ")" : ""}</button><button class="c-tan" data-edit="${m.id}">EDIT</button></div>
+        <div class="actions four"><button class="c-amber" data-refill="${m.id}">+ REFILL${m.refillQty ? " (+" + num(m.refillQty) + ")" : ""}</button><button class="c-tan" data-edit="${m.id}">EDIT</button><button class="c-gray" data-retire="${m.id}">RETIRE</button></div>
+        ${medLogHtml(m)}
       </div>`;
     }).join("");
 
+    // retired meds: everything kept, shown here instead of the main view
+    const gone = db.meds.filter(m => m.retired);
+    $("#med-retired-wrap").hidden = !gone.length;
+    $("#med-retired-sum").textContent = `RETIRED MEDICATIONS (${gone.length})`;
+    $("#med-retired").innerHTML = gone.map(m => `<div class="med-card retired">
+        <div class="head"><span class="name fit">${esc(m.name)}</span><span class="badge retired">RETIRED</span></div>
+        <div class="row"><span>DOSAGE</span><b>${esc(m.dose || "--")} · ${num(m.perDose)} ${unitWord(m, m.perDose)}</b></div>
+        <div class="row"><span>HOW OFTEN</span><b>${scheduleLabel(m)}</b></div>
+        <div class="row"><span>USED</span><b>${fmtDay(m.startDate)} – ${fmtDay(m.retired)}</b></div>
+        <div class="row"><span>${unitWord(m, 2)} LEFT</span><b>${num(pillsLeft(m))}</b></div>
+        <div class="actions"><button class="c-green" data-unretire="${m.id}">BRING BACK</button><button class="c-tan" data-edit="${m.id}">EDIT</button></div>
+        ${medLogHtml(m)}
+      </div>`).join("");
+
     // status readout: AM and PM are always shown, taken or not
     $$("#slot-toggles input").forEach(c => (c.checked = statusSlotOn(c.value)));
-    if (!db.meds.length) {
+    if (!liveMeds().length) {
       $("#s-meds").innerHTML = '<span class="slot-stat none">--</span>';
       $("#s-meds-sub").textContent = "NO MEDICATIONS SET UP";
     } else {
@@ -790,11 +809,11 @@
         return `<span class="slot-stat ${st}">${BOX_LABEL[sl]}<small>${st === "taken" ? "✓" : st === "open" ? "✗" : "–"}</small></span>`;
       }).join("") || '<span class="slot-stat none">--</span>';
       const notes = [];
-      const dueNow = db.meds.filter(m => isPeriodic(m) && isDueOn(m, today) && medSlots(m).some(sl => !slotDose(m, sl, today)));
+      const dueNow = liveMeds().filter(m => isPeriodic(m) && isDueOn(m, today) && medSlots(m).some(sl => !slotDose(m, sl, today)));
       if (dueNow.length) notes.push(`<b class="cat-elevated">DUE: ${dueNow.map(m => esc(m.name.toUpperCase())).join(", ")}</b>`);
-      const low = db.meds.map(m => [m, runOut(m)]).filter(([, r]) => r.days <= 7);
+      const low = liveMeds().map(m => [m, runOut(m)]).filter(([, r]) => r.days <= 7);
       if (low.length) notes.push(`<b class="cat-stage2">LOW: ${low.map(([m, r]) => `${esc(m.name.toUpperCase())} (${r.days}D)`).join(", ")}</b>`);
-      $("#s-meds-sub").innerHTML = notes.join("<br>") || `${db.meds.length} ON FILE · SUPPLY OK`;
+      $("#s-meds-sub").innerHTML = notes.join("<br>") || `${liveMeds().length} ON FILE · SUPPLY OK`;
     }
   }
 
@@ -807,7 +826,52 @@
     if (t.dataset.slotBox) toggleSlot(t.dataset.slotBox);
     else if (t.dataset.refill) refill(t.dataset.refill);
     else if (t.dataset.edit) openMedForm(db.meds.find(m => m.id === t.dataset.edit));
+    else if (t.dataset.retire) retireMed(t.dataset.retire, true);
+    else if (t.dataset.unretire) retireMed(t.dataset.unretire, false);
   });
+
+  // Retire: off the main view, out of check-off and alerts, but every record kept.
+  function retireMed(id, on) {
+    const m = db.meds.find(x => x.id === id);
+    if (!m) return;
+    if (on && !confirm(`Retire ${m.name}? It leaves your check-off list and Status, and all its history stays under RETIRED MEDICATIONS.`)) return;
+    if (!on && !confirm(`Bring ${m.name} back? It goes back on your check-off list from today.`)) return;
+    const today = dayKey();
+    m.log = m.log || [];
+    if (on) { m.retired = today; m.log.push({ id: uid(), date: today, what: "RETIRED" }); }
+    else {
+      m.log.push({ id: uid(), date: today, what: "BROUGHT BACK" });
+      // the retired stretch isn't due (so not missed); the schedule keeps its original days
+      if (m.retired < today) (m.paused = m.paused || []).push({ from: m.retired, to: today });
+      delete m.retired;
+    }
+    save();
+    toast(on ? `${m.name.toUpperCase()} RETIRED` : `${m.name.toUpperCase()} IS BACK`);
+  }
+
+  // A med's history: added, refills, retire/bring back, plus doses taken and missed.
+  function medStats(m) {
+    const today = dayKey();
+    let taken = 0, missed = 0;
+    const end = m.retired && m.retired < today ? m.retired : today;
+    for (let day = m.startDate, i = 0; day < end && i < 3000; day = addDays(day, 1), i++) {
+      if (!isDueOn(m, day)) continue;
+      for (const sl of medSlots(m)) slotDose(m, sl, day) ? taken++ : missed++;
+    }
+    dosesFor(m.id, today).length && (taken += dosesFor(m.id, today).length);
+    return { taken, missed };
+  }
+  function medLogHtml(m) {
+    const u = unitWord(m, 2);
+    const ev = [{ date: createdDay(m) === "0000-00-00" ? m.startDate : createdDay(m), what: `ADDED · ${num(m.startCount)} ${u} ON HAND` }];
+    m.refills.forEach(r => ev.push({ date: r.date, what: `REFILLED · +${num(r.qty)} ${u}` }));
+    (m.log || []).forEach(l => ev.push(l));
+    ev.sort((a, b) => (a.date < b.date ? 1 : a.date > b.date ? -1 : 0));
+    const st = medStats(m);
+    return `<details class="dev-history med-log"><summary>LOG (${ev.length})</summary><ul>
+      <li><span>DOSES</span><b>${st.taken} TAKEN · <span class="${st.missed ? "fail" : ""}">${st.missed} MISSED</span></b></li>
+      ${ev.map(e => `<li><span>${fmtDay(e.date)}</span><b>${esc(e.what)}</b></li>`).join("")}</ul></details>`;
+  }
 
   function askRefillQty(item, what) {
     if (item.refillQty) return item.refillQty;
@@ -937,12 +1001,18 @@
           refillQty: Number.isFinite(r.refillQty) && r.refillQty > 0 ? r.refillQty : 0,
           startCount: r.startCount, purchased: typeof r.purchased === "string" ? r.purchased : "",
           note: String(r.note || "").slice(0, 120), created: r.created,
+          ...(/^\d{4}-\d\d-\d\d$/.test(r.retired || "") ? { retired: r.retired } : {}),
+          paused: Array.isArray(r.paused) ? r.paused.filter(x => x && typeof x.from === "string" && typeof x.to === "string").map(x => ({ from: x.from, to: x.to })) : [],
+          log: Array.isArray(r.log) ? r.log.filter(x => x && typeof x.date === "string" && typeof x.what === "string").map(x => ({ id: x.id || uid(), date: x.date, what: x.what.slice(0, 80) })) : [],
           refills: Array.isArray(r.refills) ? r.refills.filter(x => x && Number.isFinite(x.qty) && typeof x.date === "string").map(x => ({ id: x.id || uid(), date: x.date, qty: x.qty })) : [],
         });
         const mine = db.meds.find(m => m.id === clean.id);
         if (!mine) { db.meds.push(clean); added++; continue; }
         const have = new Set(mine.refills.map(x => x.id));
         clean.refills.forEach(x => { if (!have.has(x.id)) { mine.refills.push(x); added++; } });
+        mine.log = mine.log || [];
+        const haveLog = new Set(mine.log.map(x => x.id));
+        clean.log.forEach(x => { if (!haveLog.has(x.id)) { mine.log.push(x); added++; } });
       }
     }
     if (Array.isArray(data.doses)) {
@@ -977,6 +1047,7 @@
             refillQty: Number.isFinite(r.refillQty) && r.refillQty > 0 ? r.refillQty : 0,
             purchased: typeof r.purchased === "string" ? r.purchased : "",
             note: String(r.note || "").slice(0, 120), created: r.created, uses,
+            ...(/^\d{4}-\d\d-\d\d$/.test(r.retired || "") ? { retired: r.retired } : {}),
           });
           added++;
           continue;
@@ -1033,7 +1104,7 @@
   }
 
   function renderDevices() {
-    $("#dev-list").innerHTML = db.devices.map(dv => {
+    $("#dev-list").innerHTML = liveDevs().map(dv => {
       const st = devState(dv);
       const u = activeUse(dv);
       const cu = currentUse(dv);
@@ -1061,24 +1132,57 @@
         <div class="row"><span>USED SO FAR</span><b>${dv.uses.length}</b></div>
         <div class="row"><span>FAILURES · DAYS LOST</span><b class="${fs.count ? "low" : ""}">${fs.count} · ${fmtD1(fs.lost)}D</b></div>
         ${dv.note ? `<div class="row"><span>${esc(dv.note)}</span></div>` : ""}
-        <div class="actions four"><button class="c-green" data-dev-start="${dv.id}">START NEW</button>${u ? `<button class="c-red" data-dev-fail="${dv.id}">MARK FAILED</button>` : st.failed ? `<button class="c-tan" data-dev-unfail="${dv.id}">UNDO FAILED</button>` : ""}<button class="c-amber" data-dev-refill="${dv.id}">+ REFILL${dv.refillQty ? " (+" + dv.refillQty + ")" : ""}</button><button class="c-tan" data-dev-edit="${dv.id}">EDIT</button></div>
+        <div class="actions four"><button class="c-green" data-dev-start="${dv.id}">START NEW</button>${u ? `<button class="c-red" data-dev-fail="${dv.id}">MARK FAILED</button>` : st.failed ? `<button class="c-tan" data-dev-unfail="${dv.id}">UNDO FAILED</button>` : ""}<button class="c-amber" data-dev-refill="${dv.id}">+ REFILL${dv.refillQty ? " (+" + dv.refillQty + ")" : ""}</button><button class="c-tan" data-dev-edit="${dv.id}">EDIT</button><button class="c-gray" data-dev-retire="${dv.id}">RETIRE</button></div>
         ${hist ? `<details class="dev-history"><summary>LOG (${dv.uses.length})</summary><ul>${hist}</ul></details>` : ""}
       </div>`;
-    }).join("") || '<p class="info small">NO DEVICES YET.</p>';
+    }).join("") || '<p class="info small">NO DEVICES IN USE.</p>';
 
-    $("#s-dev").innerHTML = db.devices.length ? db.devices.map(dv => {
+    const goneD = db.devices.filter(d => d.retired);
+    $("#dev-retired-wrap").hidden = !goneD.length;
+    $("#dev-retired-sum").textContent = `RETIRED DEVICES (${goneD.length})`;
+    $("#dev-retired").innerHTML = goneD.map(dv => {
+      const fs = failStats(dv);
+      const hist = dv.uses.slice().reverse().map(x => {
+        const sm = useSummary(dv, x);
+        const label = sm.kind === "failed" ? `<b class="failed">FAILED AFTER ${fmtD1(sm.used)}D · LOST ${fmtD1(sm.lost)}D</b>`
+          : sm.kind === "replaced" || sm.kind === "active" ? `<b>USED ${fmtD1(sm.used)}D</b>` : `<b>EXPIRED · FULL ${fmtD1(sm.used)}D</b>`;
+        return `<li><span>${fmtDay(dayKey(new Date(x.start)))}</span>${label}</li>`;
+      }).join("");
+      return `<div class="med-card dev retired">
+        <div class="head"><span class="name fit">${esc(dv.name)}</span><span class="badge retired">RETIRED</span></div>
+        <div class="row"><span>RETIRED ON</span><b>${fmtDay(dv.retired)}</b></div>
+        <div class="row"><span>USED · SPARES LEFT</span><b>${dv.uses.length} · ${dv.spares}</b></div>
+        <div class="row"><span>FAILURES · DAYS LOST</span><b class="${fs.count ? "low" : ""}">${fs.count} · ${fmtD1(fs.lost)}D</b></div>
+        <div class="actions"><button class="c-green" data-dev-unretire="${dv.id}">BRING BACK</button><button class="c-tan" data-dev-edit="${dv.id}">EDIT</button></div>
+        ${hist ? `<details class="dev-history"><summary>LOG (${dv.uses.length})</summary><ul>${hist}</ul></details>` : ""}
+      </div>`;
+    }).join("");
+
+    $("#s-dev").innerHTML = liveDevs().length ? liveDevs().map(dv => {
       const st = devState(dv);
       return `<div><span>${esc(dv.name.toUpperCase())}</span><b class="${st.cls === "low" ? "cat-stage2" : st.cls === "soon" ? "cat-elevated" : ""}">${st.text}</b></div>
         <div class="sub">${st.exp ? "EXPIRES " + fmtDT(st.exp) + " · " : st.failed ? "START A NEW ONE · " : ""}${dv.spares} SPARE${dv.spares === 1 ? "" : "S"}${failStats(dv).count ? ` · <span class="fail">${failStats(dv).count} FAILED, ${fmtD1(failStats(dv).lost)}D LOST</span>` : ""}</div>`;
-    }).join("") : '<div class="sub">NO DEVICES SET UP</div>';
+    }).join("") : (db.devices.length ? '<div class="sub">NO DEVICES IN USE</div>' : '<div class="sub">NO DEVICES SET UP</div>');
   }
 
   $("#view-devices").addEventListener("click", e => {
     const t = e.target.closest("button");
     if (!t) return;
-    const dv = db.devices.find(x => x.id === (t.dataset.devStart || t.dataset.devRefill || t.dataset.devEdit || t.dataset.devFail || t.dataset.devUnfail));
+    const dv = db.devices.find(x => x.id === (t.dataset.devStart || t.dataset.devRefill || t.dataset.devEdit || t.dataset.devFail || t.dataset.devUnfail || t.dataset.devRetire || t.dataset.devUnretire));
     if (!dv) return;
-    if (t.dataset.devFail) markFailed(dv);
+    if (t.dataset.devRetire) {
+      const u = activeUse(dv);
+      if (!confirm(`Retire ${dv.name}? ${u ? "The one in use is marked as stopped now. " : ""}It leaves your devices and Status, and all its history stays under RETIRED DEVICES.`)) return;
+      if (u && !u.endedAt) u.endedAt = new Date().toISOString();
+      dv.retired = dayKey();
+      save();
+      toast(`${dv.name.toUpperCase()} RETIRED`);
+    } else if (t.dataset.devUnretire) {
+      if (!confirm(`Bring ${dv.name} back? Tap START NEW when you put one on.`)) return;
+      delete dv.retired;
+      save();
+      toast(`${dv.name.toUpperCase()} IS BACK`);
+    } else if (t.dataset.devFail) markFailed(dv);
     else if (t.dataset.devUnfail) {
       const cu = currentUse(dv);
       if (!cu || !confirm(`Undo the failure on the current ${dv.name}? It goes back to in use.`)) return;
@@ -1253,15 +1357,15 @@
         const last = db.weight[db.weight.length - 1];
         ln.push(["WEIGHT", last ? `${fmtW(last.kg)} ${unit().toUpperCase()} · ${ago(last.at)}` : "--"]);
       }
-      if (mods.meds && db.meds.length) {
+      if (mods.meds && liveMeds().length) {
         const today = dayKey();
         const slots = boxSlots(today).filter(sl => sl === "D" || statusSlotOn(sl));
         const st = slots.map(sl => `${BOX_LABEL[sl]} <span class="${slotDone(sl, today) ? "ok" : "bad"}">${slotDone(sl, today) ? "✓" : "✗"}</span>`).join("  ");
-        const low = db.meds.filter(m => runOut(m).days <= 7).map(m => esc(m.name.toUpperCase()));
-        const due = db.meds.filter(m => isPeriodic(m) && isDueOn(m, today) && medSlots(m).some(sl => !slotDose(m, sl, today))).map(m => esc(m.name.toUpperCase()));
+        const low = liveMeds().filter(m => runOut(m).days <= 7).map(m => esc(m.name.toUpperCase()));
+        const due = liveMeds().filter(m => isPeriodic(m) && isDueOn(m, today) && medSlots(m).some(sl => !slotDose(m, sl, today))).map(m => esc(m.name.toUpperCase()));
         ln.push(["MEDS", (st || "--") + (due.length ? `<br><span class="warn">DUE: ${due.join(", ")}</span>` : "") + (low.length ? `<br><span class="bad">LOW: ${low.join(", ")}</span>` : "")]);
       }
-      if (mods.devices) db.devices.forEach(dv => {
+      if (mods.devices) liveDevs().forEach(dv => {
         const s = devState(dv);
         ln.push([esc(dv.name.toUpperCase()), `<span class="${s.cls === "low" ? "bad" : s.cls === "soon" ? "warn" : ""}">${s.text}</span>`]);
       });
