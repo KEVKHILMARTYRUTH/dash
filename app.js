@@ -123,7 +123,7 @@
       $$(`#view-${view} input[name=at]`).forEach(i => (i.value = localInputValue()));
     }
   }
-  $$(".nav").forEach(b => b.addEventListener("click", () => show(b.dataset.view)));
+  $$(".nav").forEach(b => b.addEventListener("click", () => { show(b.dataset.view); renderProfiles(); }));
   $$("[data-goto]").forEach(b => b.addEventListener("click", () => show(b.dataset.goto)));
 
   // ---------- forms ----------
@@ -373,6 +373,21 @@
     }
   });
 
+  $("#btn-export-all").addEventListener("click", async () => {
+    saveProfiles();
+    const payload = {
+      app: "health-log", kind: "all-profiles", exportedAt: new Date().toISOString(),
+      profiles: profiles.list.map(p => ({ name: p.name, data: p.id === profiles.active ? db : load(p.id) })),
+    };
+    const ok = await deliverFile(`health-backup-all-profiles-${today()}.json`, JSON.stringify(payload, null, 2), "application/json");
+    if (ok) {
+      const now = new Date().toISOString();
+      profiles.list.forEach(p => localStorage.setItem(exportKey(p.id), now));
+      render();
+      toast(`BACKUP SAVED · ${profiles.list.length} PROFILES`);
+    }
+  });
+
   $("#btn-csv").addEventListener("click", () => {
     const rows = [["type", "datetime", "systolic", "diastolic", "pulse", "weight", "unit", "note"]];
     db.bp.forEach(r => rows.push(["bp", r.at, r.sys, r.dia, r.pulse ?? "", "", "", r.note ?? ""]));
@@ -394,17 +409,9 @@
     return Number.isFinite(r.kg);
   }
 
-  $("#file-import").addEventListener("change", async e => {
-    const f = e.target.files[0];
-    e.target.value = "";
-    if (!f) return;
-    let data;
-    try { data = JSON.parse(await f.text()); } catch { toast("NOT A VALID BACKUP FILE"); return; }
-    if (!data || !Array.isArray(data.bp) || !Array.isArray(data.weight)) { toast("NOT A VALID BACKUP FILE"); return; }
-    const from = data.profile && typeof data.profile.name === "string" ? data.profile.name : "";
-    if (from && from.toLowerCase() !== activeProfile().name.toLowerCase() &&
-        !confirm(`This backup belongs to "${from}". Load it into "${activeProfile().name}"?`)) return;
-
+  // Merge one profile's backup into the loaded profile (db). Returns how many items were new.
+  function mergeProfileData(data) {
+    const wasEmpty = !db.bp.length && !db.weight.length && !db.meds.length && !db.devices.length;
     let added = mergeMeds(data);
     for (const kind of ["bp", "weight"]) {
       const ids = new Set(db[kind].map(r => r.id));
@@ -424,9 +431,68 @@
       }
       db[kind].sort(byTime);
     }
-    if (data.settings && (data.settings.unit === "lb" || data.settings.unit === "kg") && db.bp.length + db.weight.length + db.meds.length + db.doses.length + db.devices.length === added) {
-      db.settings.unit = data.settings.unit;
+    // A fresh profile also takes the backup's settings (unit, trackers, AM/PM on Status).
+    if (wasEmpty && data.settings && typeof data.settings === "object") {
+      const st = data.settings;
+      if (st.unit === "lb" || st.unit === "kg") db.settings.unit = st.unit;
+      if (st.modules && typeof st.modules === "object") MODULES.forEach(m => { if (typeof st.modules[m] === "boolean") db.settings.modules[m] = st.modules[m]; });
+      if (st.statusSlots && typeof st.statusSlots === "object") {
+        db.settings.statusSlots = {};
+        ["AM", "PM"].forEach(k => { if (typeof st.statusSlots[k] === "boolean") db.settings.statusSlots[k] = st.statusSlots[k]; });
+      }
     }
+    migrateAll();
+    return added;
+  }
+
+  // Run fn with another profile's data loaded, then put the current one back.
+  function withProfile(id, fn, write) {
+    const keep = db;
+    db = load(id);
+    migrateAll();
+    try {
+      const out = fn();
+      if (write) localStorage.setItem(dataKey(id), JSON.stringify(db));
+      return out;
+    } finally { db = keep; }
+  }
+
+  function importAll(data) {
+    const list = data.profiles.filter(x => x && x.data && Array.isArray(x.data.bp) && Array.isArray(x.data.weight));
+    if (!list.length) { toast("NOT A VALID BACKUP FILE"); return; }
+    const names = list.map(x => String(x.name || "PROFILE").slice(0, 24));
+    if (!confirm(`This backup has ${list.length} profile${list.length === 1 ? "" : "s"}: ${names.join(", ")}. Load them? Each goes into the profile with the same name, or is added as a new one.`)) return;
+    let added = 0;
+    // After a cache clear there is just one empty profile: reuse it for the first person in the file.
+    if (profiles.list.length === 1 && withProfile(profiles.list[0].id, () => !db.bp.length && !db.weight.length && !db.meds.length && !db.devices.length) &&
+        !profiles.list.some(q => names.some(n => n.toLowerCase() === q.name.toLowerCase()))) {
+      profiles.list[0].name = names[0];
+    }
+    list.forEach((x, i) => {
+      let p = profiles.list.find(q => q.name.toLowerCase() === names[i].toLowerCase());
+      if (!p) { p = { id: uid(), name: names[i] }; profiles.list.push(p); }
+      added += withProfile(p.id, () => mergeProfileData(x.data), true);
+    });
+    saveProfiles();
+    db = load(profiles.active);
+    migrateAll();
+    render();
+    toast(added ? `RESTORED ${added} ITEMS` : "NOTHING NEW IN FILE");
+  }
+
+  $("#file-import").addEventListener("change", async e => {
+    const f = e.target.files[0];
+    e.target.value = "";
+    if (!f) return;
+    let data;
+    try { data = JSON.parse(await f.text()); } catch { toast("NOT A VALID BACKUP FILE"); return; }
+    if (data && data.kind === "all-profiles" && Array.isArray(data.profiles)) { importAll(data); return; }
+    if (!data || !Array.isArray(data.bp) || !Array.isArray(data.weight)) { toast("NOT A VALID BACKUP FILE"); return; }
+    const from = data.profile && typeof data.profile.name === "string" ? data.profile.name : "";
+    if (from && from.toLowerCase() !== activeProfile().name.toLowerCase() &&
+        !confirm(`This backup belongs to "${from}". Load it into "${activeProfile().name}"?`)) return;
+
+    const added = mergeProfileData(data);
     save();
     toast(added ? `RESTORED ${added} ITEMS` : "NOTHING NEW IN FILE");
   });
@@ -1076,11 +1142,56 @@
   });
 
   // ---------- profiles ----------
+  const inOverview = () => $("#view-all").classList.contains("active");
   function renderProfiles() {
-    $("#profile-tabs").innerHTML = profiles.list.map(p =>
-      `<button role="tab" class="${p.id === profiles.active ? "on" : ""}" aria-selected="${p.id === profiles.active}" data-profile="${p.id}">${esc(p.name.toUpperCase())}</button>`
-    ).join("") + '<button class="add" data-profile-add aria-label="Add profile">+</button>';
+    if (inOverview() && profiles.list.length < 2) show("status");
+    const ov = inOverview();
+    $("#profile-tabs").innerHTML =
+      (profiles.list.length > 1 ? `<button role="tab" class="all ${ov ? "on" : ""}" aria-selected="${ov}" data-profile-all>ALL</button>` : "") +
+      profiles.list.map(p => {
+        const on = !ov && p.id === profiles.active;
+        return `<button role="tab" class="${on ? "on" : ""}" aria-selected="${on}" data-profile="${p.id}">${esc(p.name.toUpperCase())}</button>`;
+      }).join("") + '<button class="add" data-profile-add aria-label="Add profile">+</button>';
+    if (ov) renderOverview();
   }
+
+  // One card per profile with the essentials from its Status screen.
+  function renderOverview() {
+    $("#all-list").innerHTML = profiles.list.map(p => withProfile(p.id, () => {
+      const mods = db.settings.modules, ln = [];
+      if (mods.bp) {
+        const last = db.bp[db.bp.length - 1];
+        ln.push(["BP", last ? `<span class="cat-${bpCategory(last.sys, last.dia).key}">${last.sys}/${last.dia}</span> · ${ago(last.at)}` : "--"]);
+      }
+      if (mods.weight) {
+        const last = db.weight[db.weight.length - 1];
+        ln.push(["WEIGHT", last ? `${fmtW(last.kg)} ${unit().toUpperCase()} · ${ago(last.at)}` : "--"]);
+      }
+      if (mods.meds && db.meds.length) {
+        const today = dayKey();
+        const slots = boxSlots().filter(sl => sl === "D" || statusSlotOn(sl));
+        const st = slots.map(sl => `${BOX_LABEL[sl]} <span class="${slotDone(sl, today) ? "ok" : "bad"}">${slotDone(sl, today) ? "✓" : "✗"}</span>`).join("  ");
+        const low = db.meds.filter(m => runOut(m).days <= 7).map(m => esc(m.name.toUpperCase()));
+        const due = db.meds.filter(m => isPeriodic(m) && !slotDose(m, medSlots(m)[0], today) && nextDue(m) <= today).map(m => esc(m.name.toUpperCase()));
+        ln.push(["MEDS", (st || "--") + (due.length ? `<br><span class="warn">DUE: ${due.join(", ")}</span>` : "") + (low.length ? `<br><span class="bad">LOW: ${low.join(", ")}</span>` : "")]);
+      }
+      if (mods.devices) db.devices.forEach(dv => {
+        const s = devState(dv);
+        ln.push([esc(dv.name.toUpperCase()), `<span class="${s.cls === "low" ? "bad" : s.cls === "soon" ? "warn" : ""}">${s.text}</span>`]);
+      });
+      return `<button class="all-card" data-open-profile="${p.id}">
+        <div class="who">${esc(p.name.toUpperCase())}<small>OPEN ▸</small></div>
+        ${ln.map(([k, v]) => `<div class="ln"><span>${k}</span><b>${v}</b></div>`).join("") || '<div class="ln"><span>NOTHING TRACKED YET</span></div>'}
+      </button>`;
+    })).join("");
+  }
+  $("#all-list").addEventListener("click", e => {
+    const c = e.target.closest("[data-open-profile]");
+    if (!c) return;
+    switchProfile(c.dataset.openProfile, true);
+    show("status");
+    renderProfiles();
+  });
   function switchProfile(id) {
     if (id === profiles.active) return;
     profiles.active = id;
@@ -1105,7 +1216,8 @@
     const b = e.target.closest("button");
     if (!b) return;
     if (b.hasAttribute("data-profile-add")) addProfile();
-    else switchProfile(b.dataset.profile);
+    else if (b.hasAttribute("data-profile-all")) { show("all"); renderProfiles(); }
+    else { switchProfile(b.dataset.profile, true); if (inOverview()) show("status"); renderProfiles(); }
   });
   $("#btn-add-profile").addEventListener("click", addProfile);
   $("#btn-rename-profile").addEventListener("click", () => {
@@ -1151,5 +1263,6 @@
   setInterval(() => { stamp(); renderDevices(); }, 30000);
 
   $$("input[name=at]").forEach(i => (i.value = localInputValue()));
+  if (profiles.list.length > 1) show("all");
   render();
 })();

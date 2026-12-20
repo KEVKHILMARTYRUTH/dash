@@ -468,3 +468,32 @@ main {
 .dev-lines .fail { color: var(--red); }
 .checkoff.one { grid-template-columns: 1fr; }
 .checkoff.one .slot-box { min-height: 110px; }
+
+/* ---------- compact status (fits without scrolling) ---------- */
+#view-status .section-title { font-size: 22px; margin-bottom: 8px; }
+#view-status .readouts { grid-template-columns: 1fr 1fr; gap: 10px; }
+#view-status .readout .value { font-size: 38px; }
+#view-status .readout .value small { font-size: 16px; }
+#view-status .readout .sub { font-size: 13px; }
+#view-status .readout.meds-readout, #view-status .readout.dev-readout { margin-top: 10px; }
+#view-status .readout .value#s-meds { font-size: 30px; }
+#view-status .dev-lines { font-size: 15px; }
+#view-status .avg-row { margin-top: 10px; }
+#view-status .avg-row .v { font-size: 19px; }
+#view-status .alert { margin-top: 8px; font-size: 13px; }
+#view-status .readouts .readout:only-child { grid-column: 1 / -1; }
+
+/* ---------- all-profiles overview ---------- */
+.profiles button.all { background: #222; color: var(--orange); }
+.profiles button.all.on { background: var(--orange); color: #000; }
+.all-card {
+  display: block; width: 100%; text-align: left; cursor: pointer;
+  background: #0d0d0d; border: 0; border-left: 10px solid var(--blue);
+  border-radius: 0 18px 18px 0; padding: 8px 12px; margin-bottom: 10px; color: var(--peach);
+}
+.all-card .who { font-size: 22px; font-weight: 600; color: var(--blue); display: flex; justify-content: space-between; }
+.all-card .who small { font-size: 12px; color: var(--dim); align-self: center; }
+.all-card .ln { display: flex; justify-content: space-between; gap: 8px; font-size: 15px; padding: 2px 0; }
+.all-card .ln > span:first-child { color: var(--dim); font-size: 13px; padding-top: 2px; }
+.all-card .ln b { font-weight: 600; text-align: right; }
+.all-card .ok { color: #99cc66; } .all-card .bad { color: var(--red); } .all-card .warn { color: var(--amber); }

@@ -77,12 +77,12 @@
           <div data-mod="weight"><span class="k">30-DAY WEIGHT Δ</span><span class="v" id="s-wt30">--</span></div>
         </div>
         <div class="alert" id="s-backup"></div>
-        <div class="quick">
-          <button class="pill c-lilac" data-goto="bp" data-mod="bp">+ LOG PRESSURE</button>
-          <button class="pill c-blue" data-goto="weight" data-mod="weight">+ LOG WEIGHT</button>
-          <button class="pill c-amber" data-goto="meds" data-mod="meds">MEDS CHECK-OFF</button>
-          <button class="pill c-green" data-goto="devices" data-mod="devices">DEVICES</button>
-        </div>
+      </section>
+
+      <!-- ALL PROFILES -->
+      <section id="view-all" class="view">
+        <h2 class="section-title">ALL PROFILES</h2>
+        <div id="all-list"></div>
       </section>
 
       <!-- BLOOD PRESSURE -->
@@ -225,7 +225,8 @@
         <h2 class="section-title">DATA BANKS</h2>
         <p class="info" id="d-summary"></p>
         <div class="stack">
-          <button class="pill c-orange wide" id="btn-export">SAVE BACKUP FILE</button>
+          <button class="pill c-orange wide" id="btn-export">SAVE BACKUP: THIS PROFILE</button>
+          <button class="pill c-blue wide" id="btn-export-all">SAVE BACKUP: ALL PROFILES</button>
           <label class="pill c-peach wide file-pill">LOAD BACKUP FILE
             <input type="file" id="file-import" accept=".json,application/json">
           </label>
@@ -260,7 +261,7 @@
             <button data-unit="lb">LB</button><button data-unit="kg">KG</button>
           </div>
         </div>
-        <p class="info small">Data stays on this device only, and each profile has its own data and its own backup file. Save a backup to Files or iCloud Drive now and then; load it here to restore after clearing Safari data. Loading goes into the profile you are on and merges with what is already there (no duplicates).</p>
+        <p class="info small">Data stays on this device only, and each profile has its own data and its own backup file. Save a backup to Files or iCloud Drive now and then; load it here to restore after clearing Safari data. A single-profile backup loads into the profile you are on. An all-profiles backup loads each person into the profile with the same name (or adds it). Loading merges with what is already there (no duplicates).</p>
         <button class="pill c-red wide" id="btn-wipe">ERASE THIS PROFILE'S DATA</button>
         <button class="pill c-red wide" id="btn-del-profile">DELETE THIS PROFILE</button>
       </section>
