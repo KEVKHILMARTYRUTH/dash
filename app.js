@@ -115,6 +115,29 @@
   // ---------- navigation ----------
   const VIEW_MOD = { bp: "bp", weight: "weight", meds: "meds", devices: "devices" };
   const profMods = id => (id === profiles.active ? db.settings.modules : load(id).settings.modules);
+  // ---------- fit text to the screen (no sideways scrolling) ----------
+  function fitText() {
+    $$(".fit, .readout .value, .all-card .who").forEach(el => {
+      el.style.fontSize = ""; el.classList.toggle("wrapped", false);
+      if (!el.clientWidth) return;
+      const base = parseFloat(getComputedStyle(el).fontSize);
+      let size = base;
+      while (el.scrollWidth > el.clientWidth + 1 && size > base * 0.55) {
+        size -= 1; el.style.fontSize = size + "px";
+      }
+      if (el.scrollWidth > el.clientWidth + 1) el.classList.toggle("wrapped", true);
+    });
+  }
+  let fitQueued = false;
+  function queueFit() {
+    if (fitQueued) return;
+    fitQueued = true;
+    requestAnimationFrame(() => { fitQueued = false; fitText(); });
+  }
+  new MutationObserver(queueFit).observe(document.body, { childList: true, subtree: true, characterData: true });
+  window.addEventListener("resize", queueFit);
+  window.addEventListener("orientationchange", queueFit);
+
   function show(view) {
     const mod = VIEW_MOD[view];
     if (mod && !db.settings.modules[mod]) {
@@ -125,6 +148,7 @@
     $$(".nav").forEach(b => b.classList.toggle("active", b.dataset.view === view));
     $("main").scrollTop = 0;
     closeMedForm(); closeDevForm();
+    queueFit();
     if (view === "meds") { medDay = dayKey(); renderMeds(); }
     if (view === "bp" || view === "weight") {
       $$(`#view-${view} input[name=at]`).forEach(i => (i.value = localInputValue()));
@@ -693,7 +717,7 @@
           : done ? `TAKEN${first ? " " + fmtTime(first.takenAt) : ""}`
           : missed ? "MISSED" : `${ms.length} MED${ms.length === 1 ? "" : "S"} TO TAKE`;
         return `<button class="slot-box ${done ? "done" : missed ? "missed" : ""}" data-slot-box="${slot}" ${ms.length ? "" : "disabled"}>
-          <span class="box">${done ? "✓" : ""}</span><span class="slot-name">${BOX_LABEL[slot]} MEDS</span><span class="slot-meta">${meta}</span></button>`;
+          <span class="box">${done ? "✓" : ""}</span><span class="slot-name fit">${BOX_LABEL[slot]} MEDS</span><span class="slot-meta">${meta}</span></button>`;
       }).join("");
     }
 
@@ -701,7 +725,7 @@
     $("#med-due").innerHTML = db.meds.filter(isPeriodic).map(m => {
       const nd = nextDueFrom(m, medDay);
       const meta = nd === medDay ? `<span class="due">DUE ${medDay === dayKey() ? "TODAY" : "THIS DAY"}</span>` : `NEXT DUE ${nd ? fmtDay(nd) : "--"}`;
-      return `<li><div><div class="med-name">${esc(m.name)} ${m.dose ? `<small>${esc(m.dose)}</small>` : ""}</div>
+      return `<li><div><div class="med-name fit">${esc(m.name)} ${m.dose ? `<small>${esc(m.dose)}</small>` : ""}</div>
         <div class="med-meta">${scheduleLabel(m)} · ${meta}</div></div></li>`;
     }).join("");
 
@@ -710,7 +734,7 @@
       const left = pillsLeft(m), ro = runOut(m), lp = lastPurchased(m);
       const cls = ro.days <= 7 ? "low" : ro.days <= 14 ? "soon" : "";
       return `<div class="med-card ${m.kind}">
-        <div class="head"><span class="name">${esc(m.name)}</span><span class="badge ${m.kind}">${m.kind === "rx" ? "RX" : "OTC"} · ${FORMS[formOf(m)][1] === "ML" ? "LIQUID" : formOf(m).toUpperCase()}</span></div>
+        <div class="head"><span class="name fit">${esc(m.name)}</span><span class="badge ${m.kind}">${m.kind === "rx" ? "RX" : "OTC"} · ${FORMS[formOf(m)][1] === "ML" ? "LIQUID" : formOf(m).toUpperCase()}</span></div>
         <div class="row"><span>DOSAGE</span><b>${esc(m.dose || "--")} · ${num(m.perDose)} ${unitWord(m, m.perDose)}</b></div>
         <div class="row"><span>HOW OFTEN</span><b>${scheduleLabel(m)}</b></div>
         ${m.startDate > today ? `<div class="row"><span>STARTS</span><b class="soon">${fmtDay(m.startDate)}</b></div>` : ""}
@@ -986,7 +1010,7 @@
       // spares last: what's left on the current one plus each spare's full life
       const coverEnd = st.exp ? new Date(Math.max(st.exp, Date.now()) + dv.spares * dv.lifeDays * 86400000) : null;
       return `<div class="med-card dev">
-        <div class="head"><span class="name">${esc(dv.name)}</span><span class="badge dev">${num(dv.lifeDays)}-DAY</span></div>
+        <div class="head"><span class="name fit">${esc(dv.name)}</span><span class="badge dev">${num(dv.lifeDays)}-DAY</span></div>
         ${u ? `<div class="bar"><i class="${st.cls}" style="width:${st.pct.toFixed(0)}%"></i></div>` : ""}
         <div class="row"><span>CURRENT ONE</span><b class="${st.cls}">${st.text}</b></div>
         ${u ? `<div class="row"><span>STARTED</span><b>${fmtDT(new Date(u.start))}</b></div>
@@ -1173,7 +1197,7 @@
       (showAll ? `<button role="tab" class="all ${ov ? "on" : ""}" aria-selected="${ov}" data-profile-all>ALL</button>` : "") +
       list.map(p => {
         const on = !ov && p.id === profiles.active;
-        return `<button role="tab" class="${on ? "on" : ""}" aria-selected="${on}" data-profile="${p.id}">${esc(p.name.toUpperCase())}</button>`;
+        return `<button role="tab" class="${on ? "on" : ""}" aria-selected="${on}" data-profile="${p.id}"><span class="fit">${esc(p.name.toUpperCase())}</span></button>`;
       }).join("") + '<button class="add" data-profile-add aria-label="Add profile">+</button>';
     if (ov) renderOverview();
   }

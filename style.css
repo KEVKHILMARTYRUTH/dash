@@ -134,6 +134,7 @@ main {
   flex: 1;
   min-width: 0;
   overflow-y: auto;
+  overflow-x: hidden;
   -webkit-overflow-scrolling: touch;
   padding: 4px 2px 20px 0;
 }
@@ -499,3 +500,23 @@ main {
 .all-card .ok { color: #99cc66; } .all-card .bad { color: var(--red); } .all-card .warn { color: var(--amber); }
 .med-form input[name="startDate"] { font-size: 17px; min-height: 44px; }
 .due-list .med-meta .due { color: var(--amber); }
+
+/* ---------- fit to screen: no sideways scrolling ---------- */
+main * { min-width: 0; }
+.fit, .readout .value, .all-card .who { white-space: nowrap; overflow: hidden; }
+.fit.wrapped, .readout .value.wrapped, .all-card .who.wrapped { white-space: normal; overflow-wrap: anywhere; overflow: visible; }
+.med-card .head { flex-wrap: wrap; }
+.med-card .name { flex: 1 1 60%; }
+.badge { white-space: normal; text-align: center; }
+.med-card .row { gap: 8px; }
+.med-card .row b { text-align: right; overflow-wrap: anywhere; }
+.log li > *, .due-list li, .dev-lines div { overflow-wrap: anywhere; }
+.log li { grid-template-columns: minmax(0, 1fr) auto auto; }
+.chart-head { flex-wrap: wrap; gap: 4px; }
+.range button { padding: 4px 8px; }
+.note, .med-meta, small { overflow-wrap: anywhere; }
+input, select, textarea { max-width: 100%; }
+/* profile tabs wrap onto a second line instead of scrolling sideways */
+.profiles { flex-wrap: wrap; overflow-x: visible; row-gap: 6px; }
+.profiles button { flex: 0 1 auto; max-width: 100%; white-space: nowrap; overflow: hidden; }
+.profiles button .fit { display: block; }
