@@ -113,7 +113,14 @@
   }
 
   // ---------- navigation ----------
+  const VIEW_MOD = { bp: "bp", weight: "weight", meds: "meds", devices: "devices" };
+  const profMods = id => (id === profiles.active ? db.settings.modules : load(id).settings.modules);
   function show(view) {
+    const mod = VIEW_MOD[view];
+    if (mod && !db.settings.modules[mod]) {
+      const p = profiles.list.find(x => profMods(x.id)[mod]);
+      if (p) switchProfile(p.id); else view = "status";
+    }
     $$(".view").forEach(v => v.classList.toggle("active", v.id === "view-" + view));
     $$(".nav").forEach(b => b.classList.toggle("active", b.dataset.view === view));
     $("main").scrollTop = 0;
@@ -708,11 +715,11 @@
         <div class="head"><span class="name">${esc(m.name)}</span><span class="badge ${m.kind}">${m.kind === "rx" ? "RX" : "OTC"} · ${FORMS[formOf(m)][1] === "ML" ? "LIQUID" : formOf(m).toUpperCase()}</span></div>
         <div class="row"><span>DOSAGE</span><b>${esc(m.dose || "--")} · ${num(m.perDose)} ${unitWord(m, m.perDose)}</b></div>
         <div class="row"><span>HOW OFTEN</span><b>${FREQ[m.freq].label}</b></div>
-        <div class="row"><span>${unitWord(m, 2)} LEFT</span><b class="${cls}">${num(left)}${m.refillQty ? ` <small style="color:#8a7a6a">OF ${m.refillQty}</small>` : ""}</b></div>
+        <div class="row"><span>${unitWord(m, 2)} LEFT</span><b class="${cls}">${num(left)}</b></div>
         <div class="row"><span>RUNS OUT</span><b class="${cls}">~${fmtDay(ro.day)} (${ro.days}D)</b></div>
         <div class="row"><span>LAST PICKED UP</span><b>${lp ? fmtDay(lp) : "--"}</b></div>
         ${m.note ? `<div class="row"><span>${esc(m.note)}</span></div>` : ""}
-        <div class="actions"><button class="c-amber" data-refill="${m.id}">+ REFILL${m.refillQty ? " (" + m.refillQty + ")" : ""}</button><button class="c-tan" data-edit="${m.id}">EDIT</button></div>
+        <div class="actions"><button class="c-amber" data-refill="${m.id}">+ REFILL${m.refillQty ? " (+" + num(m.refillQty) + ")" : ""}</button><button class="c-tan" data-edit="${m.id}">EDIT</button></div>
       </div>`;
     }).join("");
 
@@ -763,10 +770,11 @@
     const m = db.meds.find(x => x.id === id);
     const full = askRefillQty(m, unitWord(m, 2).toLowerCase());
     if (!full) return;
-    if (!confirm(`Refill ${m.name}: set ${unitWord(m, 2).toLowerCase()} on hand to ${full} and picked up today?`)) { save(); return; }
-    m.refills.push({ id: uid(), date: dayKey(), qty: full - pillsLeft(m) });
+    const u = unitWord(m, 2).toLowerCase();
+    if (!confirm(`Refill ${m.name}: add ${num(full)} ${u} to the ${num(pillsLeft(m))} on hand (${num(pillsLeft(m) + full)} total), picked up today?`)) { save(); return; }
+    m.refills.push({ id: uid(), date: dayKey(), qty: full });
     save();
-    toast(`${m.name.toUpperCase()} REFILLED · ${full} ON HAND`);
+    toast(`${m.name.toUpperCase()} REFILLED · ${num(pillsLeft(m))} ON HAND`);
   }
 
   const medForm = $("#med-form");
@@ -980,13 +988,13 @@
         ${u ? `<div class="row"><span>STARTED</span><b>${fmtDT(new Date(u.start))}</b></div>
         <div class="row"><span>EXPIRES</span><b class="${st.cls}">${fmtDT(st.exp)}</b></div>` : ""}
         ${st.failed ? `<div class="row"><span>FAILED AT</span><b class="low">${fmtDT(new Date(cu.failedAt))}</b></div>` : ""}
-        <div class="row"><span>SPARES</span><b class="${dv.spares === 0 ? "low" : dv.spares === 1 ? "soon" : ""}">${dv.spares}${dv.refillQty ? ` <small style="color:#8a7a6a">OF ${dv.refillQty}</small>` : ""}</b></div>
+        <div class="row"><span>SPARES</span><b class="${dv.spares === 0 ? "low" : dv.spares === 1 ? "soon" : ""}">${dv.spares}</b></div>
         ${coverEnd ? `<div class="row"><span>COVERED UNTIL</span><b>~${fmtDay(dayKey(coverEnd))}</b></div>` : ""}
         <div class="row"><span>LAST PICKED UP</span><b>${dv.purchased ? fmtDay(dv.purchased) : "--"}</b></div>
         <div class="row"><span>USED SO FAR</span><b>${dv.uses.length}</b></div>
         <div class="row"><span>FAILURES · DAYS LOST</span><b class="${fs.count ? "low" : ""}">${fs.count} · ${fmtD1(fs.lost)}D</b></div>
         ${dv.note ? `<div class="row"><span>${esc(dv.note)}</span></div>` : ""}
-        <div class="actions four"><button class="c-green" data-dev-start="${dv.id}">START NEW</button>${u ? `<button class="c-red" data-dev-fail="${dv.id}">MARK FAILED</button>` : st.failed ? `<button class="c-tan" data-dev-unfail="${dv.id}">UNDO FAILED</button>` : ""}<button class="c-amber" data-dev-refill="${dv.id}">+ REFILL${dv.refillQty ? " (" + dv.refillQty + ")" : ""}</button><button class="c-tan" data-dev-edit="${dv.id}">EDIT</button></div>
+        <div class="actions four"><button class="c-green" data-dev-start="${dv.id}">START NEW</button>${u ? `<button class="c-red" data-dev-fail="${dv.id}">MARK FAILED</button>` : st.failed ? `<button class="c-tan" data-dev-unfail="${dv.id}">UNDO FAILED</button>` : ""}<button class="c-amber" data-dev-refill="${dv.id}">+ REFILL${dv.refillQty ? " (+" + dv.refillQty + ")" : ""}</button><button class="c-tan" data-dev-edit="${dv.id}">EDIT</button></div>
         ${hist ? `<details class="dev-history"><summary>LOG (${dv.uses.length})</summary><ul>${hist}</ul></details>` : ""}
       </div>`;
     }).join("") || '<p class="info small">NO DEVICES YET.</p>';
@@ -1019,11 +1027,11 @@
     } else if (t.dataset.devRefill) {
       const full = askRefillQty(dv, "pieces");
       if (!full) return;
-      if (!confirm(`Refill ${dv.name}: set spares to ${full} and picked up today?`)) { save(); return; }
-      dv.spares = full;
+      if (!confirm(`Refill ${dv.name}: add ${full} to the ${dv.spares} spares (${dv.spares + full} total), picked up today?`)) { save(); return; }
+      dv.spares += full;
       dv.purchased = dayKey();
       save();
-      toast(`${dv.name.toUpperCase()} REFILLED · ${full} SPARES`);
+      toast(`${dv.name.toUpperCase()} REFILLED · ${dv.spares} SPARES`);
     } else openDevForm(dv);
   });
 
@@ -1128,12 +1136,19 @@
   // ---------- trackers on/off ----------
   function applyModules() {
     const mods = db.settings.modules;
-    $$("[data-mod]").forEach(el => el.classList.toggle("off", !mods[el.dataset.mod]));
+    $$("[data-mod]").forEach(el => {
+      const m = el.dataset.mod;
+      // side buttons stay while any profile tracks it; everything else follows this profile
+      el.classList.toggle("off", el.classList.contains("nav") ? !profiles.list.some(p => profMods(p.id)[m]) : !mods[m]);
+    });
     $$("#mod-toggles input").forEach(c => (c.checked = !!mods[c.value]));
     $("#s-none").hidden = MODULES.some(m => mods[m]);
     const cur = $(".view.active");
     const map = { "view-bp": "bp", "view-weight": "weight", "view-meds": "meds", "view-devices": "devices" };
-    if (cur && map[cur.id] && !mods[map[cur.id]]) show("status");
+    if (cur && map[cur.id] && !mods[map[cur.id]]) {
+      const p = profiles.list.find(x => profMods(x.id)[map[cur.id]]);
+      if (p) setTimeout(() => switchProfile(p.id)); else show("status");
+    }
   }
   $("#mod-toggles").addEventListener("change", e => {
     if (!MODULES.includes(e.target.value)) return;
@@ -1146,9 +1161,13 @@
   function renderProfiles() {
     if (inOverview() && profiles.list.length < 2) show("status");
     const ov = inOverview();
+    const cur = ($(".view.active") || {}).id || "";
+    const mod = VIEW_MOD[cur.replace("view-", "")];
+    const showAll = profiles.list.length > 1 && (ov || cur === "view-status");
+    const list = mod ? profiles.list.filter(p => profMods(p.id)[mod]) : profiles.list;
     $("#profile-tabs").innerHTML =
-      (profiles.list.length > 1 ? `<button role="tab" class="all ${ov ? "on" : ""}" aria-selected="${ov}" data-profile-all>ALL</button>` : "") +
-      profiles.list.map(p => {
+      (showAll ? `<button role="tab" class="all ${ov ? "on" : ""}" aria-selected="${ov}" data-profile-all>ALL</button>` : "") +
+      list.map(p => {
         const on = !ov && p.id === profiles.active;
         return `<button role="tab" class="${on ? "on" : ""}" aria-selected="${on}" data-profile="${p.id}">${esc(p.name.toUpperCase())}</button>`;
       }).join("") + '<button class="add" data-profile-add aria-label="Add profile">+</button>';
