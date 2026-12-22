@@ -11,7 +11,7 @@
 <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src 'self' data: blob:; connect-src 'self'; manifest-src 'self'; base-uri 'none'; form-action 'none'">
 <meta name="referrer" content="no-referrer">
 <meta name="robots" content="noindex">
-<meta name="description" content="A private, offline travel dashboard. Trips stay on your device.">
+<meta name="description" content="A private travel dashboard. Trips stay on your device.">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
@@ -740,7 +740,7 @@ function render(){
   if(keep){const el=$(keep);if(el)el.focus({preventScroll:true})}
 }
 function welcome(){
-  return html`<div class="welcome"><img src="${$('link[rel=apple-touch-icon]').href}" alt=""><h1>Your trip, on your phone, offline.</h1>
+  return html`<div class="welcome"><img src="${$('link[rel=apple-touch-icon]').href}" alt=""><h1>Your whole trip, on your phone.</h1>
   <p class="mute">Plan each trip here, then carry it as a file. Nothing you type leaves this device unless you export it.</p>
   <div class="stack"><button class="btn pri full" data-act="newTrip">Start New Blank Trip</button><button class="btn full" data-act="import">Import Trip (.json)</button><button class="btn full" data-act="sample">Preview Sample Trip</button><button class="txt" style="justify-content:center" data-act="refresh">Refresh app</button></div>${installTip()}</div>`;
 }
