@@ -626,6 +626,7 @@
     if (day < m.startDate) return false;
     if (m.retired && day >= m.retired) return false;
     if (m.paused && m.paused.some(p => day >= p.from && day < p.to)) return false;
+    if (m.endDate && day > m.endDate) return false;
     if (!isPeriodic(m)) return true;
     return spanDayOf(m, day) <= spanOf(m);
   }
@@ -687,10 +688,29 @@
   const lastPurchased = m => m.refills.reduce((a, r) => (!a || r.date > a ? r.date : a), m.purchased || "");
 
   // Meds in a check-off box on a given day: right time of day and due that day.
-  const medsFor = (slot, day) => db.meds.filter(m => medSlots(m).includes(slot) && isDueOn(m, day));
+  const isCourse = m => !!m.endDate;
+  const medsFor = (slot, day) => db.meds.filter(m => !isCourse(m) && medSlots(m).includes(slot) && isDueOn(m, day));
+  // set-period meds due that day, one entry per time of day
+  const courseDue = day => db.meds.filter(m => isCourse(m) && isDueOn(m, day)).flatMap(m => medSlots(m).map(sl => ({ m, sl })));
+  const courseStat = day => courseDue(day).map(({ m, sl }) =>
+    `${esc(m.name.toUpperCase())} ${BOX_LABEL[sl]} <span class="${slotDose(m, sl, day) ? "ok" : "bad"}">${slotDose(m, sl, day) ? "✓" : "✗"}</span>`);
+  const kindCount = () => { const ms = liveMeds(), rx = ms.filter(m => m.kind !== "otc").length; return `${rx} RX · ${ms.length - rx} OTC ON FILE`; };
   const hasSlot = slot => liveMeds().some(m => medSlots(m).includes(slot));
   function slotDose(m, slot, day) { return db.doses.find(d => d.medId === m.id && d.date === day && d.slot === slot); }
   const slotDone = (slot, day) => { const ms = medsFor(slot, day); return ms.length > 0 && ms.every(m => slotDose(m, slot, day)); };
+
+  function toggleCourse(id, slot) {
+    const m = db.meds.find(x => x.id === id);
+    if (!m) return;
+    const d = slotDose(m, slot, medDay);
+    if (d) { db.doses = db.doses.filter(x => x !== d); save(); toast(`${m.name.toUpperCase()} UNMARKED`); return; }
+    if (pillsLeft(m) < m.perDose && !confirm(`Supply shows none left for ${m.name}. Mark it as taken anyway?`)) return;
+    const nd = { id: uid(), medId: m.id, date: medDay, slot, qty: m.perDose };
+    if (medDay === dayKey()) nd.takenAt = new Date().toISOString();
+    db.doses.push(nd);
+    save();
+    toast(`${m.name.toUpperCase()} TAKEN`);
+  }
 
   // One tap marks every pill for that time of day as taken (or un-marks them all).
   function toggleSlot(slot) {
@@ -746,7 +766,7 @@
     if (!liveMeds().length) {
       box.innerHTML = '<span class="empty-row">NO MEDICATIONS YET. ADD THEM BELOW, THEN CHECK THEM OFF HERE.</span>';
     } else if (!slots.length) {
-      box.innerHTML = '<span class="empty-row">NOTHING DUE THIS DAY.</span>';
+      box.innerHTML = courseDue(medDay).length ? "" : '<span class="empty-row">NOTHING DUE THIS DAY.</span>';
     } else {
       box.innerHTML = slots.map(slot => {
         const ms = medsFor(slot, medDay);
@@ -760,6 +780,16 @@
           <span class="box">${done ? "✓" : ""}</span><span class="slot-name fit">${BOX_LABEL[slot]} MEDS</span><span class="slot-meta">${meta}</span></button>`;
       }).join("");
     }
+
+    // set-period meds: one box each, per time of day
+    $("#med-course").innerHTML = courseDue(medDay).map(({ m, sl }) => {
+      const d = slotDose(m, sl, medDay), missed = !d && medDay < today;
+      const left = daysBetween(medDay, m.endDate);
+      const meta = d ? `TAKEN${d.takenAt ? " " + fmtTime(d.takenAt) : ""}` : missed ? "MISSED"
+        : left === 0 ? "LAST DAY" : `${left} MORE DAY${left === 1 ? "" : "S"}`;
+      return `<button class="course-box ${d ? "done" : missed ? "missed" : ""}" data-course="${m.id}" data-course-slot="${sl}">
+        <span class="box">${d ? "✓" : ""}</span><span class="cname fit">${esc(m.name)}${medSlots(m).length > 1 || sl !== "D" ? ` · ${BOX_LABEL[sl]}` : ""}</span><span class="cmeta">${meta}</span></button>`;
+    }).join("");
 
     // weekly / monthly meds: when they're next due (they join the boxes above on their due days)
     $("#med-due").innerHTML = liveMeds().filter(isPeriodic).map(m => {
@@ -782,7 +812,8 @@
         <div class="row"><span>HOW OFTEN</span><b>${scheduleLabel(m)}</b></div>
         ${m.startDate > today ? `<div class="row"><span>STARTS</span><b class="soon">${fmtDay(m.startDate)}</b></div>` : ""}
         <div class="row"><span>${unitWord(m, 2)} LEFT</span><b class="${cls}">${num(left)}</b></div>
-        <div class="row"><span>RUNS OUT</span><b class="${cls}">~${fmtDay(ro.day)} (${ro.days}D)</b></div>
+        ${m.endDate ? `<div class="row"><span>${m.endDate < today ? "ENDED" : "ENDS"}</span><b>${fmtDay(m.endDate)}</b></div>` : ""}
+        <div class="row"><span>RUNS OUT</span><b class="${cls}">${m.endDate && ro.day > m.endDate ? "ENOUGH TO THE END" : `~${fmtDay(ro.day)} (${ro.days}D)`}</b></div>
         <div class="row"><span>LAST PICKED UP</span><b>${lp ? fmtDay(lp) : "--"}</b></div>
         ${m.note ? `<div class="row"><span>${esc(m.note)}</span></div>` : ""}
         <div class="actions four"><button class="c-amber" data-refill="${m.id}">+ REFILL${m.refillQty ? " (+" + num(m.refillQty) + ")" : ""}</button><button class="c-tan" data-edit="${m.id}">EDIT</button><button class="c-gray" data-retire="${m.id}">RETIRE</button></div>
@@ -818,9 +849,11 @@
       const notes = [];
       const dueNow = liveMeds().filter(m => isPeriodic(m) && isDueOn(m, today) && medSlots(m).some(sl => !slotDose(m, sl, today)));
       if (dueNow.length) notes.push(`<b class="cat-elevated">DUE: ${dueNow.map(m => esc(m.name.toUpperCase())).join(", ")}</b>`);
-      const low = liveMeds().map(m => [m, runOut(m)]).filter(([, r]) => r.days <= 7);
+      const low = liveMeds().map(m => [m, runOut(m)]).filter(([m, r]) => r.days <= 7 && !(m.endDate && r.day > m.endDate));
+      const cs = courseStat(today);
+      if (cs.length) notes.unshift(`<span class="course-stat">${cs.join(" · ")}</span>`);
       if (low.length) notes.push(`<b class="cat-stage2">LOW: ${low.map(([m, r]) => `${esc(m.name.toUpperCase())} (${r.days}D)`).join(", ")}</b>`);
-      $("#s-meds-sub").innerHTML = notes.join("<br>") || `${liveMeds().length} ON FILE · SUPPLY OK`;
+      $("#s-meds-sub").innerHTML = (notes.length ? notes.join("<br>") + "<br>" : "") + `${kindCount()}${low.length ? "" : " · SUPPLY OK"}`;
     }
   }
 
@@ -831,6 +864,7 @@
     const t = e.target.closest("button");
     if (!t) return;
     if (t.dataset.slotBox) toggleSlot(t.dataset.slotBox);
+    else if (t.dataset.course) toggleCourse(t.dataset.course, t.dataset.courseSlot);
     else if (t.dataset.refill) refill(t.dataset.refill);
     else if (t.dataset.edit) openMedForm(db.meds.find(m => m.id === t.dataset.edit));
     else if (t.dataset.retire) retireMed(t.dataset.retire, true);
@@ -919,6 +953,7 @@
       medForm.repeat.value = m.repeat;
       medForm.startDate.value = m.startDate;
       medForm.spanDays.value = m.spanDays || 1;
+      medForm.endDate.value = m.endDate || "";
       medForm.form.value = formOf(m);
       medForm.perDose.value = m.perDose;
       medForm.onHand.value = num(pillsLeft(m));
@@ -929,6 +964,7 @@
       medForm.purchased.value = dayKey();
       medForm.startDate.value = dayKey();
       medForm.spanDays.value = 1;
+      medForm.endDate.value = "";
     }
     syncFormUnits();
     syncSpan();
@@ -956,6 +992,7 @@
       times: TIMES[f.get("times")] ? f.get("times") : "am",
       repeat: REPEATS[f.get("repeat")] ? f.get("repeat") : "daily",
       startDate: f.get("startDate") || dayKey(),
+      endDate: /^\d{4}-\d\d-\d\d$/.test(f.get("endDate") || "") ? f.get("endDate") : "",
       spanDays: f.get("repeat") === "daily" ? 1 : Math.min(f.get("repeat") === "weekly" ? 7 : 28, Math.max(1, parseInt(f.get("spanDays"), 10) || 1)),
       form: FORMS[f.get("form")] ? f.get("form") : "pill",
       perDose: parseFloat(f.get("perDose")) || 1,
@@ -1004,6 +1041,7 @@
           dose: String(r.dose || "").slice(0, 30), perDose: Number.isFinite(r.perDose) && r.perDose > 0 ? r.perDose : 1,
           freq: r.freq, slots: r.slots, times: r.times, repeat: r.repeat,
           startDate: typeof r.startDate === "string" ? r.startDate : undefined,
+          endDate: /^\d{4}-\d\d-\d\d$/.test(r.endDate || "") ? r.endDate : "",
           spanDays: Math.min(28, Math.max(1, parseInt(r.spanDays, 10) || 1)), form: FORMS[r.form] ? r.form : "pill",
           refillQty: Number.isFinite(r.refillQty) && r.refillQty > 0 ? r.refillQty : 0,
           startCount: r.startCount, purchased: typeof r.purchased === "string" ? r.purchased : "",
@@ -1674,9 +1712,10 @@
         const today = dayKey();
         const slots = boxSlots(today).filter(sl => sl === "D" || statusSlotOn(sl));
         const st = slots.map(sl => `${BOX_LABEL[sl]} <span class="${slotDone(sl, today) ? "ok" : "bad"}">${slotDone(sl, today) ? "✓" : "✗"}</span>`).join("  ");
-        const low = liveMeds().filter(m => runOut(m).days <= 7).map(m => esc(m.name.toUpperCase()));
+        const low = liveMeds().filter(m => { const r = runOut(m); return r.days <= 7 && !(m.endDate && r.day > m.endDate); }).map(m => esc(m.name.toUpperCase()));
+        const cst = courseStat(today);
         const due = liveMeds().filter(m => isPeriodic(m) && isDueOn(m, today) && medSlots(m).some(sl => !slotDose(m, sl, today))).map(m => esc(m.name.toUpperCase()));
-        ln.push(["MEDS", (st || "--") + (due.length ? `<br><span class="warn">DUE: ${due.join(", ")}</span>` : "") + (low.length ? `<br><span class="bad">LOW: ${low.join(", ")}</span>` : "")]);
+        ln.push(["MEDS", (st || (cst.length ? "" : "--")) + (cst.length ? (st ? "<br>" : "") + cst.join(" · ") : "") + (due.length ? `<br><span class="warn">DUE: ${due.join(", ")}</span>` : "") + (low.length ? `<br><span class="bad">LOW: ${low.join(", ")}</span>` : "")]);
       }
       if (mods.gym) ln.push(["EXERCISE", gymSummaryHtml()]);
       if (mods.food) ln.push(["FOOD", foodSummaryHtml(dayKey())]);

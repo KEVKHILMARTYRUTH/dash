@@ -604,3 +604,17 @@ input, select, textarea { max-width: 100%; }
 /* tabs keep a readable minimum; if there are too many they slide within the row, which never changes height */
 .profiles { overflow-x: auto; }
 .profiles button { min-width: 46px; padding: 0 9px; }
+
+/* meds taken for a set period: their own check-off boxes */
+.course-boxes { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin-top: 8px; }
+.course-boxes:empty { display: none; }
+.course-box { display: grid; grid-template-columns: 34px minmax(0, 1fr); gap: 2px 8px; align-items: center; text-align: left;
+  border: 3px dashed var(--amber); background: transparent; color: var(--amber); border-radius: 14px; padding: 8px; cursor: pointer; }
+.course-box .box { grid-row: span 2; width: 32px; height: 32px; border: 3px solid currentColor; border-radius: 8px; font-size: 22px; line-height: 26px; font-weight: 700; text-align: center; }
+.course-box .cname { font-size: 17px; font-weight: 600; display: block; }
+.course-box { grid-template-columns: 30px minmax(0, 1fr); padding: 8px 6px; }
+.course-box .box { width: 28px; height: 28px; font-size: 20px; line-height: 22px; }
+.course-box .cmeta { font-size: 12px; color: var(--dim); }
+.course-box.done { background: var(--amber); color: #000; border-style: solid; }
+.course-box.done .cmeta { color: #000; opacity: .7; }
+.course-box.missed { border-color: var(--red); color: var(--red); }

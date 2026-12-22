@@ -150,6 +150,7 @@
           <button id="day-next" aria-label="Next day">▶</button>
         </div>
         <div class="checkoff" id="med-today"></div>
+        <div class="course-boxes" id="med-course"></div>
         <ul class="due-list" id="med-due"></ul>
         <h3 class="list-title amber">MY MEDICATIONS · SETUP</h3>
         <div id="med-supply"></div>
@@ -198,6 +199,10 @@
               </select>
             </label>
             <label>START DATE<input type="date" name="startDate" required></label>
+          </div>
+          <div class="grid2">
+            <label>END DATE (SET PERIOD ONLY)<input type="date" name="endDate"></label>
+            <div class="hint">LEAVE BLANK FOR ONGOING MEDS. WITH AN END DATE IT GETS ITS OWN CHECK-OFF BOX.</div>
           </div>
           <div class="grid2" id="span-row" hidden>
             <label>DAYS IN A ROW EACH TIME<input type="number" inputmode="numeric" name="spanDays" min="1" max="28" step="1" value="1"></label>
