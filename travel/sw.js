@@ -1,7 +1,7 @@
 /* Trip Deck offline helper. It keeps a copy of the app's own files, never your trips.
    It controls only this folder, and only ever touches caches whose names start with "travel-app-",
    because other apps share this web address. */
-const CACHE = 'travel-app-1';
+const CACHE = 'travel-app-2';
 const PAGE = new URL('./', self.location).href;
 const FILES = ['./', 'manifest.webmanifest', 'apple-touch-icon.png', 'icon-192.png', 'icon-512.png'];
 
