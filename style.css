@@ -618,3 +618,22 @@ input, select, textarea { max-width: 100%; }
 .course-box.done { background: var(--amber); color: #000; border-style: solid; }
 .course-box.done .cmeta { color: #000; opacity: .7; }
 .course-box.missed { border-color: var(--red); color: var(--red); }
+
+/* water refresh: full-width box under AM / PM, every 2 days */
+.food-boxes .water-box { grid-column: 1 / -1; display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 0 14px;
+  align-items: center; text-align: left; min-height: 0; padding: 12px 14px; border-color: var(--blue); color: var(--blue); }
+.food-boxes .water-box[hidden], .water-set[hidden], .water-form[hidden], .water-btns [hidden] { display: none; }
+.food-boxes .water-box .box { grid-row: span 2; text-align: center; }
+.food-boxes .water-box .slot-name { font-size: 22px; }
+.food-boxes .water-box.done { background: var(--blue); color: #000; }
+.food-boxes .water-box:disabled { opacity: .6; }
+.water-set { display: flex; justify-content: space-between; align-items: center; gap: 8px; font-size: 13px; color: var(--dim); }
+.water-set button { border: 0; background: #222; color: var(--blue); font-size: 14px; height: 34px; padding: 0 14px; border-radius: 17px; }
+.water-form { border: 2px solid var(--blue); border-radius: 14px; padding: 12px; margin: 8px 0; }
+.water-form label { display: block; color: var(--blue); font-size: 14px; }
+.water-form input { display: block; width: 100%; min-width: 0; margin-top: 6px; min-height: 44px; font-size: 17px; padding: 6px;
+  background: #111; color: var(--peach); color-scheme: dark; border: 0; border-bottom: 3px solid var(--blue); border-radius: 6px 6px 0 0; }
+.water-btns { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 10px; }
+.water-btns .pill { flex: 1 1 auto; }
+.food-log.with-water li { grid-template-columns: minmax(0, 1fr) 26px 26px 42px; }
+.food-log.with-water li span { white-space: nowrap; }

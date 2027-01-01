@@ -71,7 +71,7 @@
           </div>
           <div class="readout food-readout" data-mod="food">
             <div class="label c-tan">FOOD</div>
-            <div class="gym-line"><span id="s-food" class="food-stat"></span></div>
+            <div class="gym-line"><span id="s-food" class="food-stat"></span><span class="sub" id="s-water"></span></div>
           </div>
         </div>
         <div class="readout meds-readout" id="s-meds-box" data-mod="meds">
@@ -321,7 +321,17 @@
         <div class="checkoff food-boxes">
           <button class="slot-box" data-feed="AM"><span class="box"></span><span class="slot-name">AM FEEDING</span><span class="slot-meta"></span></button>
           <button class="slot-box" data-feed="PM"><span class="box"></span><span class="slot-name">PM FEEDING</span><span class="slot-meta"></span></button>
+          <button class="slot-box water-box" id="water-box" hidden><span class="box"></span><span class="slot-name">WATER REFRESH</span><span class="slot-meta"></span></button>
         </div>
+        <div class="water-set" id="water-set" hidden><span id="water-since"></span><button type="button" id="water-change">CHANGE</button></div>
+        <form class="water-form" id="water-form" novalidate>
+          <label>WATER REFRESH EVERY 2 DAYS, STARTING<input type="date" name="start" required></label>
+          <div class="water-btns">
+            <button class="pill c-blue" type="submit">SET START DATE</button>
+            <button class="pill c-tan" type="button" id="water-cancel" hidden>CANCEL</button>
+            <button class="pill c-red" type="button" id="water-off" hidden>STOP TRACKING</button>
+          </div>
+        </form>
         <h3 class="list-title tan">LAST 14 DAYS</h3>
         <ul class="food-log" id="food-log"></ul>
         <p class="info small" id="food-rate"></p>
