@@ -13,14 +13,14 @@
   const blank = () => ({
     version: 2,
     settings: { unit: "lb", modules: { bp: true, weight: true, meds: true, devices: true, gym: true, food: true } },
-    bp: [], weight: [], meds: [], doses: [], devices: [], gym: [], workouts: [], feedings: [],
+    bp: [], weight: [], meds: [], doses: [], devices: [], gym: [], workouts: [], feedings: [], waters: [],
   });
 
   function normalize(d) {
     const b = blank();
     d.settings = Object.assign({}, b.settings, d.settings);
     d.settings.modules = Object.assign({}, b.settings.modules, d.settings.modules);
-    for (const k of ["bp", "weight", "meds", "doses", "devices", "gym", "workouts", "feedings"]) if (!Array.isArray(d[k])) d[k] = [];
+    for (const k of ["bp", "weight", "meds", "doses", "devices", "gym", "workouts", "feedings", "waters"]) if (!Array.isArray(d[k])) d[k] = [];
     return d;
   }
 
@@ -145,18 +145,20 @@
       if (p) switchProfile(p.id); else view = "status";
     }
     $$(".view").forEach(v => v.classList.toggle("active", v.id === "view-" + view));
-    $$(".nav").forEach(b => b.classList.toggle("active", b.dataset.view === view));
+    $$(".nav").forEach(b => b.classList.toggle("active", b.dataset.view === (view === "all" ? "status" : view)));
     $("main").scrollTop = 0;
     closeMedForm(); closeDevForm();
     queueFit();
     if (view === "meds") { medDay = dayKey(); renderMeds(); }
-    if (view === "food") { foodDay = dayKey(); renderFood(); }
+    if (view === "food") { foodDay = dayKey(); closeWaterForm(); renderFood(); }
     if (view === "gym") { gymDay = dayKey(); closeExForm(); renderGym(); }
     if (view === "bp" || view === "weight") {
       $$(`#view-${view} input[name=at]`).forEach(i => (i.value = localInputValue()));
     }
   }
-  $$(".nav").forEach(b => b.addEventListener("click", () => { show(b.dataset.view); renderProfiles(); }));
+  // Status always opens on ALL when there is more than one profile.
+  const landing = view => (view === "status" && profiles.list.length > 1 ? "all" : view);
+  $$(".nav").forEach(b => b.addEventListener("click", () => { show(landing(b.dataset.view)); renderProfiles(); }));
   $$("[data-goto]").forEach(b => b.addEventListener("click", () => show(b.dataset.goto)));
 
   // ---------- forms ----------
@@ -296,7 +298,7 @@
     }
 
     // backup reminder
-    const total = bp.length + wt.length + db.meds.length + db.devices.length + db.gym.length + db.workouts.length + db.feedings.length;
+    const total = bp.length + wt.length + db.meds.length + db.devices.length + db.gym.length + db.workouts.length + db.feedings.length + db.waters.length;
     const lastExp = localStorage.getItem(exportKey(profiles.active));
     const alertEl = $("#s-backup");
     if (total === 0) {
@@ -434,6 +436,7 @@
       if (u.failedAt) rows.push(["device-failed", u.failedAt, "", "", "", "", "", `${dv.name} (lost ${fmtD1(useSummary(dv, u).lost)} days)`]);
     }));
     db.feedings.forEach(f => rows.push(["feeding", f.at || f.date, "", "", "", "", "", f.slot]));
+    db.waters.forEach(w => rows.push(["water-refresh", w.at || w.date, "", "", "", "", "", ""]));
     db.gym.forEach(g => rows.push([g.went ? "gym-went" : "gym-skipped", g.date, "", "", "", "", "", (g.types || []).join(" + ")]));
     db.workouts.forEach(w => rows.push(["exercise", w.date, "", "", "", "", "", `${w.type}: ${w.name} · ${exMetrics(w)}${w.note ? " · " + w.note : ""}`]));
     rows.sort((a, b) => (a[1] < b[1] ? -1 : 1));
@@ -449,7 +452,7 @@
 
   // Merge one profile's backup into the loaded profile (db). Returns how many items were new.
   function mergeProfileData(data) {
-    const wasEmpty = !db.bp.length && !db.weight.length && !db.meds.length && !db.devices.length && !db.gym.length && !db.workouts.length && !db.feedings.length;
+    const wasEmpty = !db.bp.length && !db.weight.length && !db.meds.length && !db.devices.length && !db.gym.length && !db.workouts.length && !db.feedings.length && !db.waters.length;
     let added = mergeMeds(data) + mergeGym(data) + mergeFood(data);
     for (const kind of ["bp", "weight"]) {
       const ids = new Set(db[kind].map(r => r.id));
@@ -548,6 +551,7 @@
     const settings = db.settings;
     db = blank();
     db.settings = settings;
+    delete db.settings.waterStart;
     save();
     toast("DATA ERASED");
   });
@@ -1612,7 +1616,77 @@
   let foodDay = dayKey();
   const fed = (day, slot) => db.feedings.find(f => f.date === day && f.slot === slot);
   const foodSummaryHtml = day => ["AM", "PM"].map(sl =>
-    `${sl} <span class="${fed(day, sl) ? "ok" : "bad"}">${fed(day, sl) ? "✓" : "✗"}</span>`).join("  ");
+    `${sl} <span class="${fed(day, sl) ? "ok" : "bad"}">${fed(day, sl) ? "✓" : "✗"}</span>`).join("  ") + (waterCycle(day) ? `  WATER ${waterMark(day)}` : "");
+
+  // ---------- food: water refresh, every 2 days from a start date the user picks ----------
+  // Each refresh covers its due day and the day after, so doing it a day late still counts.
+  const WATER_EVERY = 2;
+  const isDay = k => typeof k === "string" && /^\d{4}-\d\d-\d\d$/.test(k) && dayKey(keyToDate(k)) === k;
+  let waterEdit = false;
+  const closeWaterForm = () => { waterEdit = false; $("#water-form").start.value = ""; };
+  const wateredOn = day => db.waters.find(w => w.date === day);
+  // { due, last, next, rec } for the stretch holding this day, or null when not tracked that day.
+  function waterCycle(day) {
+    const start = db.settings.waterStart;
+    if (!start || day < start) return null;
+    const due = addDays(day, -(daysBetween(start, day) % WATER_EVERY));
+    const next = addDays(due, WATER_EVERY), last = addDays(next, -1);
+    return { due, last, next, rec: db.waters.find(w => w.date >= due && w.date <= last) };
+  }
+  const waterMark = day => (waterCycle(day).rec ? '<span class="ok">✓</span>' : '<span class="bad">✗</span>');
+  function waterLogCell(day, today) {
+    if (wateredOn(day)) return ["ok", "✓"];
+    const c = waterCycle(day);
+    if (!c || c.rec) return ["", ""];
+    if (c.last < today) return day === c.due ? ["bad", "✗"] : ["", ""];
+    return day === today ? ["", "–"] : ["", ""];
+  }
+  function renderWater(today) {
+    const start = db.settings.waterStart, b = $("#water-box"), form = $("#water-form");
+    b.hidden = !start;
+    form.hidden = !!start && !waterEdit;
+    $("#water-set").hidden = !start || waterEdit;
+    $("#water-off").hidden = $("#water-cancel").hidden = !start;
+    if (form.hidden || !form.start.value) form.start.value = start || today;
+    if (!start) return;
+    $("#water-since").textContent = (start > today ? "STARTS " : "EVERY 2 DAYS SINCE ") + fmtDay(start);
+    const c = waterCycle(foodDay), rec = wateredOn(foodDay);
+    const missed = !!c && !c.rec && c.last < today;
+    b.disabled = !rec && (!c || !!c.rec);
+    b.classList.toggle("done", !!rec);
+    b.classList.toggle("missed", missed);
+    $(".box", b).textContent = rec ? "✓" : "";
+    $(".slot-meta", b).textContent =
+      rec ? (rec.at ? "DONE " + fmtTime(rec.at) : "DONE") + (c ? " · NEXT " + fmtDay(c.next) : "")
+      : !c ? "FIRST ONE DUE " + fmtDay(start)
+      : c.rec ? `DONE ${fmtDay(c.rec.date)} · NEXT ${fmtDay(c.next)}`
+      : missed ? "MISSED · WAS DUE " + fmtDay(c.due)
+      : c.due === today ? "DUE TODAY · TAP WHEN DONE"
+      : "WAS DUE " + fmtDay(c.due) + " · TAP WHEN DONE";
+  }
+  $("#water-box").addEventListener("click", () => {
+    const rec = wateredOn(foodDay);
+    if (rec) db.waters = db.waters.filter(x => x !== rec);
+    else db.waters.push({ id: uid(), date: foodDay, ...(foodDay === dayKey() ? { at: new Date().toISOString() } : {}) });
+    save();
+  });
+  $("#water-form").addEventListener("submit", e => {
+    e.preventDefault();
+    const v = e.target.start.value;
+    if (!isDay(v)) { toast("PICK A START DATE"); return; }
+    db.settings.waterStart = v;
+    closeWaterForm();
+    save();
+    toast("WATER TRACKING " + (v > dayKey() ? "STARTS " : "SET FROM ") + fmtDay(v));
+  });
+  $("#water-change").addEventListener("click", () => { waterEdit = true; renderFood(); });
+  $("#water-cancel").addEventListener("click", () => { closeWaterForm(); renderFood(); });
+  $("#water-off").addEventListener("click", () => {
+    if (!confirm("Stop tracking water refreshes? Past check-offs are kept.")) return;
+    delete db.settings.waterStart;
+    closeWaterForm();
+    save();
+  });
   $("#food-prev").addEventListener("click", () => { foodDay = addDays(foodDay, -1); renderFood(); });
   $("#food-next").addEventListener("click", () => { if (foodDay < dayKey()) { foodDay = addDays(foodDay, 1); renderFood(); } });
   $("#view-food").addEventListener("click", e => {
@@ -1635,18 +1709,29 @@
       $(".box", b).textContent = f ? "✓" : "";
       $(".slot-meta", b).textContent = f ? (f.at ? "DONE " + fmtTime(f.at) : "DONE") : missed ? "MISSED" : "TAP WHEN DONE";
     });
+    renderWater(today);
     const days = Array.from({ length: 14 }, (_, i) => addDays(today, -i));
-    $("#food-log").innerHTML = '<li class="head"><span>DAY</span><b>AM</b><b>PM</b></li>' + days.map(d =>
-      `<li><span>${fmtDay(d)}</span>${["AM", "PM"].map(sl => `<b class="${fed(d, sl) ? "ok" : d < today ? "bad" : ""}">${fed(d, sl) ? "✓" : d < today ? "✗" : "–"}</b>`).join("")}</li>`).join("");
+    const showWater = !!db.settings.waterStart || days.some(wateredOn);
+    $("#food-log").classList.toggle("with-water", showWater);
+    $("#food-log").innerHTML = '<li class="head"><span>DAY</span><b>AM</b><b>PM</b>' + (showWater ? "<b>WATER</b>" : "") + '</li>' + days.map(d =>
+      `<li><span>${fmtDay(d)}</span>${["AM", "PM"].map(sl => `<b class="${fed(d, sl) ? "ok" : d < today ? "bad" : ""}">${fed(d, sl) ? "✓" : d < today ? "✗" : "–"}</b>`).join("")}${showWater ? (([cls, mark]) => `<b class="${cls}">${mark}</b>`)(waterLogCell(d, today)) : ""}</li>`).join("");
     const past = days.slice(1), done = past.reduce((a, d) => a + (fed(d, "AM") ? 1 : 0) + (fed(d, "PM") ? 1 : 0), 0);
     $("#food-rate").textContent = `${done} OF ${past.length * 2} FEEDINGS DONE IN THE 13 DAYS BEFORE TODAY.`;
     $("#s-food").innerHTML = ["AM", "PM"].map(sl =>
       `<span>${sl} <span class="${fed(today, sl) ? "ok" : "bad"}">${fed(today, sl) ? "✓" : "✗"}</span></span>`).join("");
+    $("#s-water").innerHTML = waterCycle(today) ? "WATER " + waterMark(today) : "";
   }
   function mergeFood(data) {
-    if (!Array.isArray(data.feedings)) return 0;
     let added = 0;
-    for (const f of data.feedings) {
+    const st = data.settings;
+    if (!db.settings.waterStart && st && isDay(st.waterStart)) db.settings.waterStart = st.waterStart;
+    for (const w of Array.isArray(data.waters) ? data.waters : []) {
+      if (!w || !isDay(w.date) || wateredOn(w.date)) continue;
+      const n = { id: String(w.id || uid()), date: w.date };
+      if (typeof w.at === "string" && !isNaN(new Date(w.at))) n.at = new Date(w.at).toISOString();
+      db.waters.push(n); added++;
+    }
+    for (const f of Array.isArray(data.feedings) ? data.feedings : []) {
       if (!f || !/^\d{4}-\d\d-\d\d$/.test(f.date || "") || (f.slot !== "AM" && f.slot !== "PM") || fed(f.date, f.slot)) continue;
       const n = { id: String(f.id || uid()), date: f.date, slot: f.slot };
       if (typeof f.at === "string" && !isNaN(new Date(f.at))) n.at = new Date(f.at).toISOString();
@@ -1743,6 +1828,7 @@
     db = load(id);
     migrateAll();
     medDay = dayKey();
+    closeWaterForm();
     closeMedForm(); closeDevForm();
     render();
 
